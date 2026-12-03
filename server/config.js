@@ -45,6 +45,10 @@ export function slotsFor(day,c,now=Date.now()) {
   return Array.from({length:hours[1]-hours[0]},(_,i)=>mid+(hours[0]+i-3)*HOUR).filter(t=>t>now);
 }
 export const dohaDay=t=>new Date(t+3*HOUR).toISOString().slice(0,10);
+export function validPin(pin) {
+  return Array.isArray(pin) && pin.length===2 && pin.every(Number.isFinite) &&
+    pin[0]>=24.4 && pin[0]<=26.3 && pin[1]>=50.6 && pin[1]<=51.8;
+}
 export function lessonData(b,c) {
   const grade=c.grades.find(g=>g.name===b.grade), subject=grade?.subjects.find(s=>s.name===b.subject);
   need(subject,'This lesson has changed. Please choose the year and subject again.');
@@ -54,8 +58,10 @@ export function lessonData(b,c) {
   let phone=String(b.phone||'').replace(/[\s()-]/g,'');
   if(/^\d{8}$/.test(phone)) phone='+974'+phone;
   need(/^\+[1-9]\d{7,14}$/.test(phone),'Enter a phone number with its country code.');
-  need(Array.isArray(b.pin) && b.pin.length===2 && b.pin.every(Number.isFinite) && b.pin[0]>=24.4 && b.pin[0]<=26.3 && b.pin[1]>=50.6 && b.pin[1]<=51.8,'Place the pin in Qatar.');
+  need(validPin(b.pin),'Place the pin in Qatar.');
   need(typeof b.notes==='string' && b.notes.length<=450 && (subject.rate!==null || b.notes.trim().length>0),'Add a short description for a quoted lesson (up to 450 characters).');
   need(b.consent===true,'Please allow WhatsApp updates for this request.');
-  return {duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),school:b.school.trim(),phone,pin:b.pin.map(n=>Number(n.toFixed(5))),notes:b.notes.trim(),consent:true};
+  const address=b.address??'';
+  need(typeof address==='string' && address.length<=240 && (!address.trim() || cleanString(address,240)),'Check the address (up to 240 characters).');
+  return {address:address.trim(),duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),school:b.school.trim(),phone,pin:b.pin.map(n=>Number(n.toFixed(5))),notes:b.notes.trim(),consent:true};
 }

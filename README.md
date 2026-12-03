@@ -35,28 +35,14 @@ Configure these runtime variables as secrets in your hosting dashboard. Keep cre
 | ICLOUD_APP_PASSWORD | A revocable Apple app-specific password generated at account.apple.com |
 | ICLOUD_CALENDAR_URL | HTTPS CalDAV collection URL for the writable tutoring calendar |
 | ICLOUD_BUSY_URLS | Optional comma-separated collection URLs for other calendars to check |
-| WA_PHONE_ID | Registered WhatsApp Business Platform sender's phone number ID |
-| WA_TOKEN | WhatsApp Business Platform access token with messaging permission |
-| WA_GRAPH_VERSION | Supported Graph API version including the v prefix |
-| TUTOR_WHATSAPP | Tutor's opted-in recipient number with country code, separate from the sending number |
-| WA_REQUEST_TEMPLATE | Approved utility template name for tutor requests |
-| WA_DECISION_TEMPLATE | Approved utility template name for student decisions |
-| WA_LANGUAGE | Exact approved template language code, defaults to en |
+| TUTOR_WHATSAPP | Optional initial tutor WhatsApp number with country code. The tutor can set or edit it in the private dashboard. |
 
 1. In Apple Calendar, create or choose a private writable iCloud calendar. Generate an app-specific password. Run `python scripts/find-icloud-calendars.py` locally to list collection URLs. The script prompts for the credential without echoing it. Set the returned collection URL, including its path. A public webcal subscription cannot create events. [Apple account setup](https://support.apple.com/en-us/102654)
-2. In Meta WhatsApp Manager, register a business sender and submit the two utility templates below in your chosen language. Use positional text parameters. Configure the approved names and a server-side access token. Confirm that the tutor consents to notifications. Students opt in on the form. [WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
-3. Configure the private tutor bookmark, set teaching hours and check the rates. A new request alerts the tutor. An approval or decline alerts the student. Failed submissions to the WhatsApp API stay in the tutor's retry queue. Acceptance by Meta does not establish handset delivery. Cloudflare cron retries the queue every ten minutes when deployed with the supplied Wrangler configuration. On Sites, use the tutor desk's retry button.
-4. Before sharing with students, run an end-to-end booking on a phone in Qatar. Use a consenting test recipient. Add a competing busy block before approval, verify the conflict, then try a free time. Check that exactly one event appears and both WhatsApp messages arrive. Test decline and the returning-student option.
+2. Open the private tutor bookmark and enter the tutor’s regular WhatsApp number under **Booking settings**. Save the hours and rates. WhatsApp click-to-chat works without a Meta API token, business sender or approved message templates.
+3. After saving a request, the site opens a draft addressed to the tutor. The student taps **Send**. After approving or declining, the tutor opens the decision draft from the request and taps **Send**. Opening or closing a draft does not change the saved booking.
+4. Test a free time, a competing iCloud block, a decline, and both WhatsApp drafts on a phone in Qatar. Use consenting test recipients.
 
-### WhatsApp template bodies
-
-**Tutor request**
-
-New tutoring request from {{1}}. School {{2}}. Phone {{3}}. Year group {{4}}. Subject {{5}}. Format {{6}}. Requested time {{7}}. Rate {{8}}. Location {{9}}. Lesson notes {{10}}. Please review in your tutor desk.
-
-**Student decision**
-
-Hi {{1}}, your tutoring request has been {{2}}. Subject {{3}}. Time {{4}}. Format {{5}}. Rate {{6}}. Contact your tutor if you need to discuss this lesson.
+Selecting or dragging a pin looks up its coordinates using [Qatar GIS](https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer). The student can correct the nearest address or enter one manually. The saved request includes the selected coordinates and the student-reviewed address. Contact details and names are excluded from lookup requests.
 
 ## Deploy from GitHub to Cloudflare
 

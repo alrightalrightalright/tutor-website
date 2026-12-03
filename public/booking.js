@@ -1,11 +1,12 @@
 import {$,esc,rate,api} from './ui.js';
 import {hourLabel, lessonRange, lessonTotal} from './duration.js';
+import {requestText} from './whatsapp.js';
 const storageKey='little-study-studio.student.v1';
 const stage=$('#stage'), error='<p class="error" role="alert" id="error"></p>';
 const day=t=>new Date(t+10800000).toISOString().slice(0,10);
-const state={id:crypto.randomUUID(),grade:0,subject:0,format:'Online',slot:null,duration:1,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,notes:'',consent:false,remember:false};
-let catalog,live=false,step=0,generation=0,map;
-try{const saved=JSON.parse(localStorage.getItem(storageKey));if(saved){for(const key of ['name','school','phone'])if(typeof saved[key]==='string')state[key]=saved[key];if(Array.isArray(saved.pin)&&saved.pin.length===2&&saved.pin.every(Number.isFinite))state.pin=saved.pin;state.remember=true;}}catch{}
+const state={id:crypto.randomUUID(),grade:0,subject:0,format:'Online',slot:null,duration:1,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,address:'',notes:'',consent:false,remember:false};
+let catalog,live=false,step=0,generation=0,map,addressLookup=Promise.resolve();
+try{const saved=JSON.parse(localStorage.getItem(storageKey));if(saved){for(const key of ['name','school','phone','address'])if(typeof saved[key]==='string')state[key]=saved[key];if(Array.isArray(saved.pin)&&saved.pin.length===2&&saved.pin.every(Number.isFinite))state.pin=saved.pin;state.remember=true;}}catch{}
 const grade=()=>catalog.grades[state.grade],subject=()=>grade().subjects[state.subject];
 function updateSummary(){
  const rows=[['Year group',grade().name],['Subject',subject().name],['Format',state.format],['Hourly rate',rate(subject().rate)],['Duration',hourLabel(state.duration)],['Time',state.slot?lessonRange(state.slot,state.duration):'Choose a time']];
@@ -52,27 +53,77 @@ function loadMap(){
  const js=document.createElement('script');js.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';js.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';js.crossOrigin='anonymous';js.onload=()=>resolve(window.L);js.onerror=()=>{leaflet=null;reject()};document.head.append(js);
  });return leaflet;
 }
-async function showMap(){
- const target=$('#map');try{const L=await loadMap();if(!target.isConnected)return;
- map=L.map(target,{scrollWheelZoom:false,minZoom:7,maxBounds:[[24.1,50.3],[26.6,52.1]]}).setView(state.pin||[25.2854,51.531],state.pin?14:11);
- L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
- let marker;const place=pin=>{if(marker)marker.remove();marker=L.circleMarker(pin,{radius:9,weight:3,color:'#fff',fillColor:'#76499c',fillOpacity:1}).addTo(map);};
- if(state.pin)place(state.pin);map.on('click',({latlng})=>{const p=[latlng.lat,latlng.lng].map(n=>+n.toFixed(5));$('#coords').value=p.join(', ');state.pin=p;place(p);});
- $('#coords').addEventListener('change',()=>{const p=readPin();if(p){place(p);map.setView(p,14);}});
- }catch{target.textContent='Map unavailable. Enter the latitude and longitude below.';}
+function showMap(){
+ const target=$('#map'), coords=$('#coords'), address=$('#address'), hint=$('#addressStatus');
+ let marker, revision=0;
+ async function lookup(pin){
+   const version=++revision;
+   hint.textContent='Looking up the nearest address…';
+   try{
+     const result=await api('/api/address',{pin});
+     if(version!==revision || !target.isConnected)return;
+     address.value=result.address;state.address=result.address;
+     hint.textContent=result.address?'Nearest mapped address. Check the building, street and zone before booking.':'No nearby address found. Enter the address or a landmark below.';
+   }catch{
+     if(version===revision && target.isConnected)hint.textContent='Address lookup is unavailable. You can enter the address below.';
+   }
+ }
+ address.oninput=()=>{++revision;state.address=address.value;hint.textContent='Your address will be shared with the map pin.';};
+ const paint=pin=>{
+   if(!map)return;
+   if(marker){marker.setLatLng(pin);return;}
+   marker=window.L.marker(pin,{draggable:true,alt:'Selected location',title:'Drag to adjust the pin',
+     icon:window.L.divIcon({className:'map-pin',html:'<span></span>',iconSize:[26,34],iconAnchor:[13,32]})}).addTo(map);
+   marker.on('dragend',()=>{const point=marker.getLatLng();selectPin([point.lat,point.lng]);});
+ };
+ const selectPin=point=>{
+   coords.value=point.map(n=>n.toFixed(5)).join(', ');
+   const pin=readPin();++revision;
+   if(!pin){
+     if(marker){marker.remove();marker=null;}
+     state.pin=null;state.address='';address.value='';hint.textContent='Place the pin in Qatar.';return;
+   }
+   paint(pin);
+   if(state.pin && pin.every((v,i)=>v===state.pin[i]) && state.address)return;
+   state.pin=pin;state.address='';address.value='';addressLookup=lookup(pin);
+ };
+ coords.oninput=()=>{++revision;state.pin=null;state.address='';address.value='';hint.textContent='Finish entering the coordinates to look up the address.';};
+ coords.onchange=()=>{const p=readPin();if(p){selectPin(p);map?.setView(p,16);}else{hint.textContent='Enter valid coordinates in Qatar.';}};
+ if(state.pin && !state.address)addressLookup=lookup(state.pin);
+ loadMap().then(L=>{
+   if(!target.isConnected)return;
+   map=L.map(target,{scrollWheelZoom:false,minZoom:7,maxBounds:[[24.1,50.3],[26.6,52.1]]}).setView(state.pin||[25.2854,51.531],state.pin?16:11);
+   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+   if(state.pin)paint(state.pin);
+   map.on('click',({latlng})=>selectPin([latlng.lat,latlng.lng]));
+ }).catch(()=>{if(target.isConnected)target.textContent='Map unavailable. Enter coordinates below to choose your location.';});
 }
 function readPin(){const bits=$('#coords').value.split(',').map(s=>s.trim());if(bits.length!==2||bits.some(v=>!v))return null;const p=bits.map(Number);return p.every(Number.isFinite)&&p[0]>=24.4&&p[0]<=26.3&&p[1]>=50.6&&p[1]<=51.8?p:null;}
 function details(){
  const input=(key,attr)=>'<input id="'+key+'" '+attr+' value="'+esc(state[key])+'">';
- stage.innerHTML='<h2>Your details</h2><p class="sub">Your tutor uses these details to review your request.</p>'+(!live?'<p class="notice">Preview only. You can explore this form without entering personal details.</p>':'')+'<form id="form">'+field('Full name',input('name','required maxlength="100" autocomplete="name"'))+field('School or university',input('school','required maxlength="140" autocomplete="organization"'))+field('WhatsApp phone number',input('phone','required type="tel" autocomplete="tel"'))+'<strong>Location in Qatar</strong><p class="hint">Tap the map to drop a pin, or enter coordinates below.</p><div class="map" id="map" aria-label="Map of Qatar"></div>'+field('Latitude, longitude','<input id="coords" placeholder="25.2854, 51.5310" required value="'+esc(state.pin?.join(', ')||'')+'">')+field(subject().rate===null?'Assignment details for your quote':'Lesson notes (optional)','<textarea maxlength="450" id="notes" '+(subject().rate===null?'required':'')+'>'+esc(state.notes)+'</textarea>')+'<label class="check"><input type="checkbox" id="remember" '+(state.remember?'checked':'')+'>Remember my details on this device</label><button type="button" class="linkbtn" id="forget">Forget my details</button><label class="check"><input type="checkbox" id="consent" required '+(state.consent?'checked':'')+'>I agree to share my booking details with the tutor on WhatsApp and receive their decision by WhatsApp.</label>'+error+'<div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="send" '+(!live?'disabled':'')+'>Request lesson</button></div></form>';
- showMap();const sync=()=>{for(const k of ['name','school','phone','notes'])state[k]=$('#'+k).value;state.remember=$('#remember').checked;state.consent=$('#consent').checked;state.pin=readPin();};
+ stage.innerHTML='<h2>Your details</h2><p class="sub">Your tutor uses these details to review your request.</p>'+(!live?'<p class="notice">Preview only. You can explore this form without entering personal details.</p>':'')+'<form id="form">'+field('Full name',input('name','required maxlength="100" autocomplete="name"'))+field('School or university',input('school','required maxlength="140" autocomplete="organization"'))+field('WhatsApp phone number',input('phone','required type="tel" autocomplete="tel"'))+'<strong>Location in Qatar</strong><p class="hint">Tap the map, then drag the pin to your entrance. The pin coordinates are used for the Qatar GIS address lookup.</p><div class="map" id="map" aria-label="Map of Qatar"></div>'+'<p class="hint" id="addressStatus" role="status">Check the address against your building’s blue plate.</p>'+field('Address','<input id="address" autocomplete="off" maxlength="240" placeholder="Building, street, zone or landmark" value="'+esc(state.address)+'">')+'<p class="hint">Address data from <a href="https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer" target="_blank" rel="noreferrer">Qatar GIS</a>.</p>'+field('Latitude, longitude','<input id="coords" placeholder="25.2854, 51.5310" required value="'+esc(state.pin?.join(', ')||'')+'">')+field(subject().rate===null?'Assignment details for your quote':'Lesson notes (optional)','<textarea maxlength="450" id="notes" '+(subject().rate===null?'required':'')+'>'+esc(state.notes)+'</textarea>')+'<label class="check"><input type="checkbox" id="remember" '+(state.remember?'checked':'')+'>Remember my details on this device</label><button type="button" class="linkbtn" id="forget">Forget my details</button><label class="check"><input type="checkbox" id="consent" required '+(state.consent?'checked':'')+'>I agree to share my booking details with the tutor on WhatsApp and receive their decision by WhatsApp.</label>'+error+'<div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="send" '+(!live?'disabled':'')+'>Request lesson &amp; open WhatsApp</button></div></form>';
+ if(!live){
+   const example=document.createElement('details');
+   example.className='draft-example';
+   example.innerHTML='<summary>Preview a WhatsApp request</summary><p class="hint">Example details for the selected lesson.</p><pre></pre>';
+   example.ontoggle=()=>{if(example.open)example.querySelector('pre').textContent=requestText('example1',state.slot,{grade:grade().name,subject:subject().name,rate:subject().rate,format:state.format,duration:state.duration,name:'Example student',school:'Example school',phone:'+974 XXXX XXXX',pin:state.pin||[25.28842,51.53220],address:state.pin?state.address:'Building 23, Street 950, Zone 1, Qatar',notes:''});};
+   stage.querySelector('form').before(example);
+ }
+ showMap();const sync=()=>{for(const k of ['name','school','phone','address','notes'])state[k]=$('#'+k).value;state.remember=$('#remember').checked;state.consent=$('#consent').checked;state.pin=readPin();};
  $('#back').onclick=()=>{sync();move(1);};
  $('#remember').onchange=e=>{if(!e.target.checked){try{localStorage.removeItem(storageKey)}catch{}}};
- $('#forget').onclick=()=>{try{localStorage.removeItem(storageKey)}catch{}Object.assign(state,{name:'',school:'',phone:'+974 ',pin:null,remember:false,consent:false});move(2);};
+ $('#forget').onclick=()=>{try{localStorage.removeItem(storageKey)}catch{}Object.assign(state,{name:'',school:'',phone:'+974 ',pin:null,address:'',remember:false,consent:false});move(2);};
  $('#form').onsubmit=async e=>{e.preventDefault();if(!live)return;sync();if(!state.pin){$('#error').textContent='Choose a location in Qatar.';return;}
- $('#send').disabled=true;try{await api('/api/request',{...state,grade:grade().name,subject:subject().name,rate:subject().rate});
- try{if(state.remember)localStorage.setItem(storageKey,JSON.stringify({name:state.name,school:state.school,phone:state.phone,pin:state.pin}));else localStorage.removeItem(storageKey);}catch{}
- if(map){map.remove();map=null;}stage.innerHTML='<h2>Request received</h2><p>Your tutor will review your request for <strong>'+esc(lessonRange(state.slot,state.duration))+'</strong> Doha time and send a decision on WhatsApp.</p><p class="hint">Reference '+esc(state.id.slice(0,8).toUpperCase())+'</p><a href="/" class="textbtn">Request another lesson</a>';
- }catch(x){$('#error').textContent=x.message;$('#send').disabled=false;}};
+ $('#send').disabled=true;try{
+ await addressLookup;
+ if(!$('#send'))return;
+ sync();
+ const saved=await api('/api/request',{...state,grade:grade().name,subject:subject().name,rate:subject().rate});
+ try{if(state.remember)localStorage.setItem(storageKey,JSON.stringify({name:state.name,school:state.school,phone:state.phone,pin:state.pin,address:state.address}));else localStorage.removeItem(storageKey);}catch{}
+ if(map){map.remove();map=null;}
+ stage.innerHTML='<h2>Request saved</h2><p>Your lesson request is pending tutor approval. Tap <strong>Send</strong> in WhatsApp to share the booking details.</p><p class="hint">Reference '+esc(state.id.slice(0,8).toUpperCase())+'</p><div class="actions"><a class="secondary" href="/">Request another lesson</a><a id="openDraft" class="primary" target="_blank" rel="noopener noreferrer">Open WhatsApp draft</a></div>';
+ $('#openDraft').href=saved.whatsappUrl;
+ window.location.assign(saved.whatsappUrl);
+ }catch(x){if($('#send')){$('#error').textContent=x.message;$('#send').disabled=false;}}};
 }
 try{const r=await api('/api/catalog');catalog=r.catalog;live=r.live;move(0,false);}catch{stage.innerHTML='<p class="error">Lesson options could not be loaded. Please refresh to try again.</p>';}

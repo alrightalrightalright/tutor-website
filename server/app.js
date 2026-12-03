@@ -1,9 +1,11 @@
 import {defaults, validConfig, slotsFor, lessonData, dohaDay, need, lessonSlots, startsThatFit, validateDuration} from './config.js';
+import {addressForPin} from './address.js';
 import {available,exists,insertEvent} from './calendar.js';
 import {HOUR} from '../public/duration.js';
-import {deliver} from './messages.js';
-const required=['ICLOUD_USER','ICLOUD_APP_PASSWORD','ICLOUD_CALENDAR_URL','WA_PHONE_ID','WA_TOKEN','TUTOR_WHATSAPP','WA_REQUEST_TEMPLATE','WA_DECISION_TEMPLATE','WA_GRAPH_VERSION','TUTOR_KEY'];
-const ready=env=>!!env.DB && required.every(k=>typeof env[k]==='string' && env[k].trim()) && env.TUTOR_KEY.length>=32;
+import {whatsappLink, whatsappNumber, requestText} from '../public/whatsapp.js';
+const calendarReady=env=>!!env.DB && !!env.ICLOUD_USER && !!env.ICLOUD_APP_PASSWORD && !!env.ICLOUD_CALENDAR_URL && env.TUTOR_KEY?.length>=32;
+const tutorNumber=(env,catalog)=>whatsappNumber(catalog.tutorPhone ?? env.TUTOR_WHATSAPP);
+const ready=(env,catalog)=>Boolean(calendarReady(env) && tutorNumber(env,catalog));
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 async function config(db) {
   const row=db && await db.prepare('SELECT value,revision FROM settings WHERE id=1').first();
@@ -27,12 +29,11 @@ async function freeSlots(env,possible){
     .bind(possible.at(-1)+HOUR,possible[0]).all();
   return available(env,possible.filter(t=>!results.some(r=>r.slot<t+HOUR && r.endTime>t)));
 }
-async function queueDecision(env,row,status,data){
-  const db=env.DB;
+async function saveDecision(db,row,status,data){
   const before=status==='confirmed'?'approving':'pending';
-  const result=await db.batch([db.prepare('UPDATE bookings SET status=?,data=? WHERE id=? AND status=?').bind(status,JSON.stringify(data),row.id,before),db.prepare('INSERT OR IGNORE INTO messages(booking,kind) SELECT id,? FROM bookings WHERE id=? AND status=?').bind(status,row.id,status)]);
-  need(result[0].meta.changes || (await db.prepare('SELECT status FROM bookings WHERE id=?').bind(row.id).first()).status===status,'The request has changed. Refresh the list.',409);
-  await deliver(env,{...row,data:JSON.stringify(data)},status);
+  const change=await db.prepare('UPDATE bookings SET status=?,data=? WHERE id=? AND status=?')
+    .bind(status,JSON.stringify(data),row.id,before).run();
+  need(change.meta.changes || (await db.prepare('SELECT status FROM bookings WHERE id=?').bind(row.id).first()).status===status,'The request has changed. Refresh the list.',409);
 }
 async function decide(env,id,action,quote) {
   const db=env.DB, row=await db.prepare('SELECT * FROM bookings WHERE id=?').bind(id).first();
@@ -40,7 +41,7 @@ async function decide(env,id,action,quote) {
   const data=JSON.parse(row.data);
   if(action==='decline'){
     need(row.status==='pending','Only pending requests can be declined.',409);
-    await queueDecision(env,row,'declined',data);return;
+    await saveDecision(db,row,'declined',data);return;
   }
   need(action==='approve' && ['pending','approving'].includes(row.status),'This request has already been decided.',409);
   const recovering=row.status==='approving';
@@ -66,25 +67,33 @@ async function decide(env,id,action,quote) {
     }
     await insertEvent(env,row,data);
   }
-  await queueDecision(env,row,'confirmed',data);
+  await saveDecision(db,row,'confirmed',data);
 }
 async function submit(req,env,b) {
-  need(ready(env),'Live booking is not open yet.',503);
+  const {catalog}=await config(env.DB);
+  need(ready(env,catalog),'Live booking is not open yet.',503);
   need(typeof b.id==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(b.id),'Invalid request reference.');
-  const db=env.DB, {catalog}=await config(db),data=lessonData(b,catalog);
+  const db=env.DB,data=lessonData(b,catalog);
   const slot=b.slot;
   need(Number.isSafeInteger(slot),'Choose an available time.');
   const key=Array.from(await digest(env.TUTOR_KEY+'|'+(req.headers.get('cf-connecting-ip')||'local')+'|'+data.phone),x=>x.toString(16).padStart(2,'0')).join('');
   const old=await db.prepare('SELECT fingerprint,slot,data FROM bookings WHERE id=?').bind(b.id).first();
-  if(old){need(old.fingerprint===key && old.slot===slot && (JSON.parse(old.data).duration??1)===data.duration,'Please start a new request.',409);return;}
+  const draftFor=row=>whatsappLink(tutorNumber(env,catalog),requestText(b.id,row.slot,JSON.parse(row.data)));
+  const sameRequest=row=>row.fingerprint===key && row.slot===slot && (JSON.parse(row.data).duration??1)===data.duration;
+  if(old){
+    need(sameRequest(old),'Please start a new request.',409);
+    return draftFor(old);
+  }
   const requested=lessonSlots(slot,data.duration);
   need(startsThatFit(slotsFor(dohaDay(slot),catalog),data.duration).includes(slot) &&
     (await freeSlots(env,requested)).length===data.duration,'The full lesson is no longer available at this time.',409);
   const now=Date.now(), cutoff=now-3600000;
-  const saved=await db.batch([db.prepare("INSERT OR IGNORE INTO bookings(id,slot,status,data,created,fingerprint) SELECT ?,?,'pending',?,?,? WHERE (SELECT count(*) FROM bookings WHERE fingerprint=? AND created>?)<6").bind(b.id,slot,JSON.stringify(data),now,key,key,cutoff), db.prepare("INSERT OR IGNORE INTO messages(booking,kind) SELECT id,'request' FROM bookings WHERE id=?").bind(b.id)]);
-  const row=await db.prepare('SELECT * FROM bookings WHERE id=?').bind(b.id).first();
-  need(row && (saved[0].meta.changes || (row.fingerprint===key && row.slot===slot && (JSON.parse(row.data).duration??1)===data.duration)),'Too many requests. Please try again later.',429);
-  await deliver(env,row,'request');
+  await db.prepare("INSERT OR IGNORE INTO bookings(id,slot,status,data,created,fingerprint) SELECT ?,?,'pending',?,?,? WHERE (SELECT count(*) FROM bookings WHERE fingerprint=? AND created>?)<6")
+    .bind(b.id,slot,JSON.stringify(data),now,key,key,cutoff).run();
+  const row=await db.prepare('SELECT fingerprint,slot,data FROM bookings WHERE id=?').bind(b.id).first();
+  need(row,'Too many requests. Please try again later.',429);
+  need(sameRequest(row),'Please start a new request.',409);
+  return draftFor(row);
 }
 export async function api(req,env) {
  try {
@@ -98,32 +107,35 @@ export async function api(req,env) {
     need(b && typeof b==='object','Invalid request.');
   }
   if(p.startsWith('/api/tutor/')) {await tutor(req,env);need(db,'Booking storage is unavailable.',503);}
-  if(p==='/api/catalog' && method==='GET') return json({...await config(db),live:ready(env)});
+  if(p==='/api/address' && method==='POST')return json(await addressForPin(b.pin));
+  if(p==='/api/catalog' && method==='GET'){
+    const {catalog,revision}=await config(db);
+    return json({catalog:{grades:catalog.grades,hours:catalog.hours},revision,live:ready(env,catalog)});
+  }
   if(p==='/api/slots' && method==='GET'){
     const {catalog}=await config(db),slots=slotsFor(url.searchParams.get('day')||'',catalog);
     const duration=validateDuration(Number(url.searchParams.get('duration')??1));
-    const open=ready(env)?await freeSlots(env,slots):slots;
-    return json({slots:startsThatFit(open,duration),live:ready(env)});
+    const open=ready(env,catalog)?await freeSlots(env,slots):slots;
+    return json({slots:startsThatFit(open,duration),live:ready(env,catalog)});
   }
-  if(p==='/api/request' && method==='POST'){await submit(req,env,b);return json({ok:true},201);}
+  if(p==='/api/request' && method==='POST'){const whatsappUrl=await submit(req,env,b);return json({ok:true,whatsappUrl},201);}
   if(p==='/api/tutor/data' && method==='GET'){
     const {results}=await db.prepare("SELECT id,slot,status,data,created FROM bookings WHERE status IN ('pending','approving') OR created>? ORDER BY created DESC").bind(Date.now()-30*86400000).all();
-    const notifications=await db.prepare("SELECT booking,kind,state FROM messages WHERE state!='accepted'").all();
-    return json({...await config(db),live:ready(env),rows:results.map(r=>({...r,data:JSON.parse(r.data)})),notifications:notifications.results});
+    const {catalog,revision}=await config(db);
+    return json({catalog:{...catalog,tutorPhone:tutorNumber(env,catalog)},revision,live:ready(env,catalog),rows:results.map(r=>({...r,data:JSON.parse(r.data)}))});
   }
   if(p==='/api/tutor/catalog' && method==='POST'){
-    validConfig(b.catalog);need(Number.isInteger(b.revision),'Refresh the editor.',409);
+    validConfig(b.catalog);
+    if(b.catalog.tutorPhone!==undefined){
+      need(typeof b.catalog.tutorPhone==='string' && (!b.catalog.tutorPhone.trim() || whatsappNumber(b.catalog.tutorPhone)),'Enter a valid tutor WhatsApp number with its country code.');
+      b.catalog.tutorPhone=whatsappNumber(b.catalog.tutorPhone);
+    }
+    need(Number.isInteger(b.revision),'Refresh the editor.',409);
     const statement=b.revision===0?db.prepare('INSERT OR IGNORE INTO settings(id,value,revision) VALUES(1,?,1)').bind(JSON.stringify(b.catalog)):db.prepare('UPDATE settings SET value=?,revision=revision+1 WHERE id=1 AND revision=?').bind(JSON.stringify(b.catalog),b.revision);
     need((await statement.run()).meta.changes,'Someone edited these settings. Reload before saving.',409);
     return json({ok:true});
   }
-  if(p==='/api/tutor/decision' && method==='POST'){need(ready(env),'Connect iCloud and WhatsApp before deciding requests.',503);await decide(env,b.id,b.action,b.quote);return json({ok:true});}
-  if(p==='/api/tutor/retry' && method==='POST'){need(ready(env),'Connect WhatsApp first.',503);await retryMessages(env);return json({ok:true});}
+  if(p==='/api/tutor/decision' && method==='POST'){if(b.action==='approve')need(calendarReady(env),'Connect iCloud before confirming lessons.',503);await decide(env,b.id,b.action,b.quote);return json({ok:true});}
   return json({error:'Page not found.'},404);
  }catch(e){return json({error:e.status?e.message:'The service is temporarily unavailable. Please try again.'},e.status||503);}
-}
-export async function retryMessages(env){
- if(!ready(env))return;
- const {results}=await env.DB.prepare("SELECT b.*,m.kind FROM messages m JOIN bookings b ON b.id=m.booking WHERE m.state='waiting' OR (m.state='sending' AND m.lease<?) ORDER BY b.created LIMIT 20").bind(Date.now()).all();
- for(const row of results) await deliver(env,row,row.kind);
 }
