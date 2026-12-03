@@ -2,6 +2,10 @@
 
 A mobile-friendly tutoring request site for Qatar. Students choose a year, subject, lesson format and a start time in Doha time. Lesson lengths increase in one-hour increments and must fit within uninterrupted tutor availability. They enter their full name, school, WhatsApp number and map pin. Coursework requests include a description for a quote. Students can opt to remember their contact details in the same browser and clear them from the details screen.
 
+## Run the preview on GitHub
+
+[Open this repository in GitHub Codespaces](https://codespaces.new/alrightalrightalright/little-study-studio). Select the main branch and create the codespace. It builds and starts the student booking form automatically. In the **Ports** tab, open **Student booking preview** on port **4173**. The preview uses sample availability and does not accept student submissions. Stop the codespace when finished.
+
 ## Tutor workflow
 
 Open the private tutor bookmark. The tutor desk lists incoming requests and lets you change year groups, subjects, hourly rates and weekly hours. Blank rates are quoted individually. Agree the coursework price with the student before entering it on approval. Pending requests do not create events. Approval checks iCloud again and adds one event. A conflicting event keeps the request pending. Declines leave the calendar untouched. Put appointments and time off in the connected Apple Calendar collection. Extra calendars can also contribute busy time.
@@ -58,9 +62,9 @@ Hi {{1}}, your tutoring request has been {{2}}. Subject {{3}}. Time {{4}}. Forma
 
 The app runs on a Cloudflare Worker with a D1 database. The build embeds the static assets in the Worker. Use a private repository for source and expose only the booking website publicly.
 
-1. Sign in to your Cloudflare account and create a D1 database named `little-study-studio`. Copy its database ID into `wrangler.jsonc`, replacing the placeholder.
-2. With Wrangler authenticated, run `npx wrangler d1 migrations apply DB --remote`. Apply future new migrations before deploying code that uses them.
-3. Connect the GitHub repository using Workers Builds. Use `node scripts/build.mjs` as the build command and `npx wrangler deploy` as the deploy command. Set the runtime secrets above in the Worker settings, and deploy. Use a single production deployment to avoid splitting requests across databases.
-4. The student link is the Worker URL or an attached domain. Give only the tutor the private bookmark. [Cloudflare GitHub integration](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)
+1. Choose the Cloudflare account that will host the student site. Set up its workers.dev subdomain, then create or select the D1 database named `little-study-studio` for this deployment. A new database starts empty.
+2. In [GitHub Actions settings](https://github.com/alrightalrightalright/little-study-studio/settings/secrets/actions), add the repository variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_DATABASE_ID`. Add `CLOUDFLARE_API_TOKEN` as a repository **secret**. Scope the token to the intended account with permission to edit Workers scripts and D1.
+3. Open the [Booking website workflow](https://github.com/alrightalrightalright/little-study-studio/actions/workflows/website.yml) and select **Run workflow** on main. GitHub tests the app, checks that the preview starts, applies outstanding database migrations and publishes the Worker. Once the account and database variables are set, pushes to main run the same deployment automatically.
+4. The deployment log shows the student URL. Configure the calendar, WhatsApp and tutor bookmark secrets in the Cloudflare Worker settings as described above. Use one production database for bookings. [Cloudflare deployment from GitHub Actions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
 
 The included Sites configuration uses the same Worker and D1 binding. Hosting applies its own migrations. GitHub Pages is static and its hosting terms restrict commercial transaction sites. [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
