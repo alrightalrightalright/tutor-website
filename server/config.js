@@ -1,3 +1,4 @@
+import {HOUR} from '../public/duration.js';
 const subjects = ['Business Studies','English Language','Help with Coursework/Assignments'];
 export const defaults = {
   grades: ['Year 9','Year 10 (IGCSE)','Year 11 (IGCSE)','Year 12 (AS)','University'].map((name,i) => ({
@@ -5,7 +6,17 @@ export const defaults = {
   })),
   hours: Array.from({length:7}, () => [15,20])
 };
-export const HOUR = 3600000;
+export function validateDuration(hours) {
+  need(Number.isInteger(hours) && hours >= 1 && hours <= 24, 'Choose a lesson length in whole hours.');
+  return hours;
+}
+export function startsThatFit(slots, duration) {
+  const open = new Set(slots);
+  return slots.filter(start => lessonSlots(start, duration).every(t => open.has(t)));
+}
+export function lessonSlots(start, duration) {
+  return Array.from({length: duration}, (_, i) => start + i * HOUR);
+}
 export function need(condition, message, status=400) {
   if (!condition) throw Object.assign(new Error(message),{status});
 }
@@ -34,7 +45,6 @@ export function slotsFor(day,c,now=Date.now()) {
   return Array.from({length:hours[1]-hours[0]},(_,i)=>mid+(hours[0]+i-3)*HOUR).filter(t=>t>now);
 }
 export const dohaDay=t=>new Date(t+3*HOUR).toISOString().slice(0,10);
-export const displayTime=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Qatar',dateStyle:'medium',timeStyle:'short'}).format(t)+' Doha time';
 export function lessonData(b,c) {
   const grade=c.grades.find(g=>g.name===b.grade), subject=grade?.subjects.find(s=>s.name===b.subject);
   need(subject,'This lesson has changed. Please choose the year and subject again.');
@@ -47,5 +57,5 @@ export function lessonData(b,c) {
   need(Array.isArray(b.pin) && b.pin.length===2 && b.pin.every(Number.isFinite) && b.pin[0]>=24.4 && b.pin[0]<=26.3 && b.pin[1]>=50.6 && b.pin[1]<=51.8,'Place the pin in Qatar.');
   need(typeof b.notes==='string' && b.notes.length<=450 && (subject.rate!==null || b.notes.trim().length>0),'Add a short description for a quoted lesson (up to 450 characters).');
   need(b.consent===true,'Please allow WhatsApp updates for this request.');
-  return {grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),school:b.school.trim(),phone,pin:b.pin.map(n=>Number(n.toFixed(5))),notes:b.notes.trim(),consent:true};
+  return {duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),school:b.school.trim(),phone,pin:b.pin.map(n=>Number(n.toFixed(5))),notes:b.notes.trim(),consent:true};
 }

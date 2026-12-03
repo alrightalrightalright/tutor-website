@@ -1,15 +1,16 @@
-import {$,esc,rate,when,api} from './ui.js';
+import {$,esc,rate,api} from './ui.js';
+import {hourLabel, lessonRange, lessonTotal} from './duration.js';
 const storageKey='little-study-studio.student.v1';
 const stage=$('#stage'), error='<p class="error" role="alert" id="error"></p>';
 const day=t=>new Date(t+10800000).toISOString().slice(0,10);
-const state={id:crypto.randomUUID(),grade:0,subject:0,format:'Online',slot:null,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,notes:'',consent:false,remember:false};
+const state={id:crypto.randomUUID(),grade:0,subject:0,format:'Online',slot:null,duration:1,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,notes:'',consent:false,remember:false};
 let catalog,live=false,step=0,generation=0,map;
 try{const saved=JSON.parse(localStorage.getItem(storageKey));if(saved){for(const key of ['name','school','phone'])if(typeof saved[key]==='string')state[key]=saved[key];if(Array.isArray(saved.pin)&&saved.pin.length===2&&saved.pin.every(Number.isFinite))state.pin=saved.pin;state.remember=true;}}catch{}
 const grade=()=>catalog.grades[state.grade],subject=()=>grade().subjects[state.subject];
 function updateSummary(){
- const rows=[['Year group',grade().name],['Subject',subject().name],['Format',state.format],['Duration','1 hour'],['Time',state.slot?when(state.slot):'Choose a time']];
+ const rows=[['Year group',grade().name],['Subject',subject().name],['Format',state.format],['Hourly rate',rate(subject().rate)],['Duration',hourLabel(state.duration)],['Time',state.slot?lessonRange(state.slot,state.duration):'Choose a time']];
  $('#summary').innerHTML=rows.map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('');
- $('#total').textContent=rate(subject().rate);
+ $('#total').textContent=lessonTotal(subject().rate,state.duration);
 }
 function move(n,focus=true){
  ++generation;step=n;if(map){map.remove();map=null;}
@@ -28,15 +29,18 @@ function lesson(){
  $('#next').onclick=()=>move(1);
 }
 function time(){
- stage.innerHTML='<h2>Pick a time</h2><p class="sub">One-hour lessons · Doha time (GMT+3)</p>'+(!live?'<p class="notice">Preview times only. The tutor is still connecting live booking.</p>':'')+field('Lesson date','<input type="date" id="date" min="'+day(Date.now())+'" max="'+day(Date.now()+59*86400000)+'" value="'+esc(state.day)+'">')+'<div class="times" id="times" aria-live="polite"></div>'+error+'<div class="actions"><button class="secondary" id="back">Back</button><button class="primary" id="next" disabled>Continue to details</button></div>';
+ const longestDay=Math.max(1,...catalog.hours.filter(Boolean).map(([start,end])=>end-start));
+ const durations=Array.from({length:longestDay},(_,i)=>'<option value="'+(i+1)+'" '+(state.duration===i+1?'selected':'')+'>'+hourLabel(i+1)+'</option>').join('');
+ stage.innerHTML='<h2>Pick a time</h2><p class="sub">Choose your lesson length and start time. All times are in Doha (GMT+3).</p>'+(!live?'<p class="notice">Preview times only. The tutor is still connecting live booking.</p>':'')+field('Lesson length','<select id="duration">'+durations+'</select>')+field('Lesson date','<input type="date" id="date" min="'+day(Date.now())+'" max="'+day(Date.now()+59*86400000)+'" value="'+esc(state.day)+'">')+'<div class="times" id="times" aria-live="polite"></div>'+error+'<div class="actions"><button class="secondary" id="back">Back</button><button class="primary" id="next" disabled>Continue to details</button></div>';
  $('#back').onclick=()=>move(0);$('#next').onclick=()=>move(2);
+ $('#duration').onchange=e=>{state.duration=Number(e.target.value);state.slot=null;updateSummary();loadSlots();};
  $('#date').onchange=e=>{state.day=e.target.value;state.slot=null;updateSummary();loadSlots();};loadSlots();
 }
 async function loadSlots(){
  const current=++generation, target=$('#times');$('#next').disabled=true;target.textContent='Checking times…';$('#error').textContent='';
- try{const result=await api('/api/slots?day='+encodeURIComponent(state.day));if(current!==generation)return;
+ try{const result=await api('/api/slots?day='+encodeURIComponent(state.day)+'&duration='+state.duration);if(current!==generation)return;
  live=result.live;if(!result.slots.includes(state.slot))state.slot=null;updateSummary();
- target.innerHTML=result.slots.map(t=>'<button class="time" data-time="'+t+'" aria-pressed="'+(state.slot===t)+'">'+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true}).format(t)+'</button>').join('')||'<p>No times available. Please choose another day.</p>';
+ target.innerHTML=result.slots.map(t=>'<button class="time" data-time="'+t+'" aria-pressed="'+(state.slot===t)+'">'+new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Qatar',hour:'numeric',minute:'2-digit',hour12:true}).format(t)+'</button>').join('')||'<p>No start times fit this lesson. Try another date or a shorter lesson.</p>';
  $('#next').disabled=!state.slot;target.querySelectorAll('button').forEach(b=>b.onclick=()=>{state.slot=+b.dataset.time;target.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#next').disabled=false;updateSummary();});
  }catch(e){if(current===generation){target.textContent='';$('#error').textContent=e.message;}}
 }
@@ -68,9 +72,7 @@ function details(){
  $('#form').onsubmit=async e=>{e.preventDefault();if(!live)return;sync();if(!state.pin){$('#error').textContent='Choose a location in Qatar.';return;}
  $('#send').disabled=true;try{await api('/api/request',{...state,grade:grade().name,subject:subject().name,rate:subject().rate});
  try{if(state.remember)localStorage.setItem(storageKey,JSON.stringify({name:state.name,school:state.school,phone:state.phone,pin:state.pin}));else localStorage.removeItem(storageKey);}catch{}
- if(map){map.remove();map=null;}stage.innerHTML='<h2>Request received</h2><p>Your tutor will review your request for <strong>'+esc(when(state.slot))+'</strong> Doha time and send a decision on WhatsApp.</p><p class="hint">Reference '+esc(state.id.slice(0,8).toUpperCase())+'</p><a href="/" class="textbtn">Request another lesson</a>';
+ if(map){map.remove();map=null;}stage.innerHTML='<h2>Request received</h2><p>Your tutor will review your request for <strong>'+esc(lessonRange(state.slot,state.duration))+'</strong> Doha time and send a decision on WhatsApp.</p><p class="hint">Reference '+esc(state.id.slice(0,8).toUpperCase())+'</p><a href="/" class="textbtn">Request another lesson</a>';
  }catch(x){$('#error').textContent=x.message;$('#send').disabled=false;}};
 }
-$('#closeRates').onclick=()=>$('#rates').close();
-$('#ratesLink').onclick=()=>{if(!catalog)return;$('#rateList').innerHTML=catalog.grades.map(g=>'<h3>'+esc(g.name)+'</h3>'+g.subjects.map(s=>'<div class="rateRow"><span>'+esc(s.name)+'</span><strong>'+esc(rate(s.rate))+'</strong></div>').join('')).join('');$('#rates').showModal();};
 try{const r=await api('/api/catalog');catalog=r.catalog;live=r.live;move(0,false);}catch{stage.innerHTML='<p class="error">Lesson options could not be loaded. Please refresh to try again.</p>';}

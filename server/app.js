@@ -1,5 +1,6 @@
-import {defaults, validConfig, slotsFor, lessonData, dohaDay, need} from './config.js';
+import {defaults, validConfig, slotsFor, lessonData, dohaDay, need, lessonSlots, startsThatFit, validateDuration} from './config.js';
 import {available,exists,insertEvent} from './calendar.js';
+import {HOUR} from '../public/duration.js';
 import {deliver} from './messages.js';
 const required=['ICLOUD_USER','ICLOUD_APP_PASSWORD','ICLOUD_CALENDAR_URL','WA_PHONE_ID','WA_TOKEN','TUTOR_WHATSAPP','WA_REQUEST_TEMPLATE','WA_DECISION_TEMPLATE','WA_GRAPH_VERSION','TUTOR_KEY'];
 const ready=env=>!!env.DB && required.every(k=>typeof env[k]==='string' && env[k].trim()) && env.TUTOR_KEY.length>=32;
@@ -16,11 +17,15 @@ async function tutor(req,env){
   let diff=0;for(let i=0;i<a.length;i++) diff|=a[i]^b[i];
   need(diff===0,'Open your private tutor bookmark.',403);
 }
+// Legacy booking snapshots without a duration occupy one hour.
+const heldEnd = "slot + COALESCE(json_extract(data,'$.duration'),1) * " + HOUR;
+const overlapsHeld = "status IN ('approving','confirmed') AND slot < ? AND " + heldEnd + " > ?";
+
 async function freeSlots(env,possible){
   if(!possible.length) return [];
-  const {results}=await env.DB.prepare("SELECT slot FROM bookings WHERE slot BETWEEN ? AND ? AND status IN ('approving','confirmed')").bind(possible[0],possible.at(-1)).all();
-  const held=new Set(results.map(r=>r.slot));
-  return available(env,possible.filter(t=>!held.has(t)));
+  const {results}=await env.DB.prepare('SELECT slot, '+heldEnd+' AS endTime FROM bookings WHERE '+overlapsHeld)
+    .bind(possible.at(-1)+HOUR,possible[0]).all();
+  return available(env,possible.filter(t=>!results.some(r=>r.slot<t+HOUR && r.endTime>t)));
 }
 async function queueDecision(env,row,status,data){
   const db=env.DB;
@@ -39,20 +44,23 @@ async function decide(env,id,action,quote) {
   }
   need(action==='approve' && ['pending','approving'].includes(row.status),'This request has already been decided.',409);
   const recovering=row.status==='approving';
+  const duration=data.duration??1;
+  const requested=lessonSlots(row.slot,duration);
   if(!recovering){
     need(row.slot>Date.now(),'This time has passed. Decline this request.',409);
     if(data.rate===null){
       need(typeof quote==='number' && Number.isFinite(quote) && quote>0 && quote<=10000,'Enter the agreed hourly quote before confirming.');
       data.rate=quote;
     }
-    const lock=await db.prepare("UPDATE OR IGNORE bookings SET status='approving',data=? WHERE id=? AND status='pending'").bind(JSON.stringify(data),id).run();
+    const lock=await db.prepare("UPDATE OR IGNORE bookings SET status='approving',data=? WHERE id=? AND status='pending' AND NOT EXISTS (SELECT 1 FROM bookings WHERE "+overlapsHeld+")")
+      .bind(JSON.stringify(data),id,row.slot+duration*HOUR,row.slot).run();
     need(lock.meta.changes,'Another approval already holds this time.',409);
   }
   if(!recovering || !await exists(env,id)){
     const {catalog}=await config(db);
     const day=dohaDay(row.slot);
-    const eligible= row.slot>Date.now() && slotsFor(day,catalog).includes(row.slot);
-    if(!eligible || !(await available(env,[row.slot])).length) {
+    const eligible=row.slot>Date.now() && startsThatFit(slotsFor(day,catalog),duration).includes(row.slot);
+    if(!eligible || (await available(env,requested)).length!==duration) {
       await db.prepare("UPDATE bookings SET status='pending' WHERE id=? AND status='approving'").bind(id).run();
       need(false,'This time is now blocked. Choose another time with the student or decline the request.',409);
     }
@@ -67,13 +75,15 @@ async function submit(req,env,b) {
   const slot=b.slot;
   need(Number.isSafeInteger(slot),'Choose an available time.');
   const key=Array.from(await digest(env.TUTOR_KEY+'|'+(req.headers.get('cf-connecting-ip')||'local')+'|'+data.phone),x=>x.toString(16).padStart(2,'0')).join('');
-  const old=await db.prepare('SELECT fingerprint,slot FROM bookings WHERE id=?').bind(b.id).first();
-  if(old){need(old.fingerprint===key && old.slot===slot,'Please start a new request.',409);return;}
-  need(slotsFor(dohaDay(slot),catalog).includes(slot) && (await freeSlots(env,[slot])).length,'This time is no longer available.',409);
+  const old=await db.prepare('SELECT fingerprint,slot,data FROM bookings WHERE id=?').bind(b.id).first();
+  if(old){need(old.fingerprint===key && old.slot===slot && (JSON.parse(old.data).duration??1)===data.duration,'Please start a new request.',409);return;}
+  const requested=lessonSlots(slot,data.duration);
+  need(startsThatFit(slotsFor(dohaDay(slot),catalog),data.duration).includes(slot) &&
+    (await freeSlots(env,requested)).length===data.duration,'The full lesson is no longer available at this time.',409);
   const now=Date.now(), cutoff=now-3600000;
   const saved=await db.batch([db.prepare("INSERT OR IGNORE INTO bookings(id,slot,status,data,created,fingerprint) SELECT ?,?,'pending',?,?,? WHERE (SELECT count(*) FROM bookings WHERE fingerprint=? AND created>?)<6").bind(b.id,slot,JSON.stringify(data),now,key,key,cutoff), db.prepare("INSERT OR IGNORE INTO messages(booking,kind) SELECT id,'request' FROM bookings WHERE id=?").bind(b.id)]);
   const row=await db.prepare('SELECT * FROM bookings WHERE id=?').bind(b.id).first();
-  need(row && (saved[0].meta.changes || row.fingerprint===key),'Too many requests. Please try again later.',429);
+  need(row && (saved[0].meta.changes || (row.fingerprint===key && row.slot===slot && (JSON.parse(row.data).duration??1)===data.duration)),'Too many requests. Please try again later.',429);
   await deliver(env,row,'request');
 }
 export async function api(req,env) {
@@ -91,7 +101,9 @@ export async function api(req,env) {
   if(p==='/api/catalog' && method==='GET') return json({...await config(db),live:ready(env)});
   if(p==='/api/slots' && method==='GET'){
     const {catalog}=await config(db),slots=slotsFor(url.searchParams.get('day')||'',catalog);
-    return json({slots:ready(env)?await freeSlots(env,slots):slots,live:ready(env)});
+    const duration=validateDuration(Number(url.searchParams.get('duration')??1));
+    const open=ready(env)?await freeSlots(env,slots):slots;
+    return json({slots:startsThatFit(open,duration),live:ready(env)});
   }
   if(p==='/api/request' && method==='POST'){await submit(req,env,b);return json({ok:true},201);}
   if(p==='/api/tutor/data' && method==='GET'){

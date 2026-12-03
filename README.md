@@ -1,6 +1,6 @@
 # Little Study Studio
 
-A mobile-friendly tutoring request site for Qatar. Students choose a year, subject, lesson format and one-hour slot in Doha time. They enter their full name, school, WhatsApp number and map pin. Coursework requests include a description for a quote. Students can opt to remember their contact details in the same browser and clear them from the details screen.
+A mobile-friendly tutoring request site for Qatar. Students choose a year, subject, lesson format and a start time in Doha time. Lesson lengths increase in one-hour increments and must fit within uninterrupted tutor availability. They enter their full name, school, WhatsApp number and map pin. Coursework requests include a description for a quote. Students can opt to remember their contact details in the same browser and clear them from the details screen.
 
 ## Tutor workflow
 

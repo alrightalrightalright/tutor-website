@@ -5,7 +5,7 @@ for(const file of await readdir('public')){
  const type=({'html':'text/html; charset=utf-8','css':'text/css','js':'text/javascript','webp':'image/webp','svg':'image/svg+xml'})[file.split('.').pop()];
  assets['/'+file]={type,binary,body:await readFile('public/'+file,binary?'base64':'utf8')};
 }
-const modules=await Promise.all(['config','calendar','messages','app'].map(async name=>(await readFile('server/'+name+'.js','utf8')).replace(/^import .*?;\r?\n/gm,'').replace(/^export /gm,'')));
+const modules=await Promise.all(['public/duration','server/config','server/calendar','server/messages','server/app'].map(async name=>(await readFile(name+'.js','utf8')).replace(/^import .*?;\r?\n/gm,'').replace(/^export /gm,'')));
 const end=await readFile('server/entry.inc','utf8');
 await mkdir('dist/server',{recursive:true});await mkdir('dist/.openai',{recursive:true});
 await writeFile('dist/server/index.js',modules.join('\n')+'\nconst assets='+JSON.stringify(assets)+';\n'+end);
