@@ -55,7 +55,7 @@ function loadMap(){
 }
 function showMap(){
  const target=$('#map'), coords=$('#coords'), address=$('#address'), hint=$('#addressStatus');
- let marker, revision=0;
+ let marker, revision=0, coordinatesEdited=false;
  async function lookup(pin){
    const version=++revision;
    hint.textContent='Looking up the nearest address…';
@@ -87,8 +87,8 @@ function showMap(){
    if(state.pin && pin.every((v,i)=>v===state.pin[i]) && state.address)return;
    state.pin=pin;state.address='';address.value='';addressLookup=lookup(pin);
  };
- coords.oninput=()=>{++revision;state.pin=null;state.address='';address.value='';hint.textContent='Finish entering the coordinates to look up the address.';};
- coords.onchange=()=>{const p=readPin();if(p){selectPin(p);map?.setView(p,16);}else{hint.textContent='Enter valid coordinates in Qatar.';}};
+ coords.oninput=()=>{coordinatesEdited=true;++revision;state.pin=null;state.address='';address.value='';hint.textContent='Finish entering the coordinates to look up the address.';};
+ coords.onblur=()=>{if(!coordinatesEdited)return;coordinatesEdited=false;const p=readPin();if(p){selectPin(p);map?.setView(p,16);}else{hint.textContent='Enter valid coordinates in Qatar.';}};
  if(state.pin && !state.address)addressLookup=lookup(state.pin);
  loadMap().then(L=>{
    if(!target.isConnected)return;
