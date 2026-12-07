@@ -1,6 +1,10 @@
-# Tutor Website
+# Kayla's Tutoring
 
 A mobile-friendly tutoring request site for Qatar. Students choose a year, subject, lesson format and a start time in Doha time. Lesson lengths increase in one-hour increments and must fit within uninterrupted tutor availability. They enter their full name, school, WhatsApp number and map pin. Coursework requests include a description for a quote. Students can opt to remember their contact details in the same browser and clear them from the details screen.
+
+## GitHub Pages
+
+The [public student guide](https://alrightalrightalright.github.io/tutor-website/) is served from `main` → `/docs` under **Settings → Pages**. It uses relative asset paths so it works at the repository URL. Edit `docs/index.html` to update the guide or its link to the booking application. The booking application has its own host and handles student details, availability, and tutor approvals.
 
 ## Run the preview on GitHub
 
@@ -46,7 +50,7 @@ On the details step, the browser requests the current location once. The student
 
 ## Deploy from GitHub to Cloudflare
 
-The app runs on a Cloudflare Worker with a D1 database. The build embeds the static assets in the Worker. Use a private repository for source and expose only the booking website publicly.
+The app runs on a Cloudflare Worker with a D1 database. The build embeds the static assets in the Worker. Keep production credentials in the host or GitHub Actions secret settings.
 
 1. Choose the Cloudflare account that will host the student site. Set up its workers.dev subdomain, then create or select the D1 database named `little-study-studio` for this deployment. A new database starts empty.
 2. In [GitHub Actions settings](https://github.com/alrightalrightalright/tutor-website/settings/secrets/actions), add the repository variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_DATABASE_ID`. Add `CLOUDFLARE_API_TOKEN` as a repository **secret**. Scope the token to the intended account with permission to edit Workers scripts and D1.

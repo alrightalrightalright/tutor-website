@@ -1,0 +1,17 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&family=Nunito:wght@800;900&display=swap');
+:root { color-scheme: light; font: 100%/1.55 "DM Sans",system-ui,sans-serif; color: #30283b; background: #faf9fc; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 56rem; margin: auto; padding: clamp(1.3rem,5vw,4.5rem); }
+header { display: flex; align-items: center; gap: 1.5rem; border-bottom: 1px solid #ded7e4; padding-bottom: 1.5rem; }
+header img { width: 37%; height: auto; }
+h1,h2 { font-family: Nunito,system-ui,sans-serif; line-height: 1.1; letter-spacing: -.035em; }
+h1 { font-size: clamp(2.5rem,6vw,4.2rem); margin: .45rem 0 1rem; }
+h2 { font-size: 1.65rem; margin: 1.8rem 0 1rem; }
+.location { color: #654d78; margin: 0; font-weight: 700; }
+dt { font-weight: 700; }
+dd { margin: .25rem 0 1.1rem; max-width: 60ch; }
+footer { padding-top: 1rem; border-top: 1px solid #ded7e4; }
+a { color: #654381; font-weight: 700; text-underline-offset: .2em; }
+a:focus-visible { outline: 3px solid #9972ae; outline-offset: 4px; }
+@media (max-width: 37rem) { header { display: block; } header img { width: 11rem; display: block; margin: auto; } }
