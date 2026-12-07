@@ -5,7 +5,8 @@ import {requestText} from './whatsapp.js';
 const storageKey='little-study-studio.student.v1';
 const stage=$('#stage'), error='<p class="error" role="alert" id="error"></p>';
 const day=t=>new Date(t+10800000).toISOString().slice(0,10);
-const state={id:crypto.randomUUID(),grade:0,subject:0,format:'Online',slot:null,duration:1,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,address:'',notes:'',consent:false,remember:false};
+const formats=['In person','Online'];
+const state={id:crypto.randomUUID(),grade:0,subject:0,format:formats[0],slot:null,duration:1,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,address:'',notes:'',consent:false,remember:false};
 let catalog,live=false,step=0,generation=0,map,addressLookup=Promise.resolve();
 try{const saved=JSON.parse(localStorage.getItem(storageKey));if(saved){for(const key of ['name','school','phone','address'])if(typeof saved[key]==='string')state[key]=saved[key];if(Array.isArray(saved.pin)&&saved.pin.length===2&&saved.pin.every(Number.isFinite))state.pin=saved.pin;state.remember=true;}}catch{}
 const grade=()=>catalog.grades[state.grade],subject=()=>grade().subjects[state.subject];
@@ -22,9 +23,9 @@ function move(n,focus=true){
 }
 const select=(id,list,current)=>'<select id="'+id+'">'+list.map((v,i)=>'<option value="'+i+'" '+(i===current?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
 const field=(name,html)=>'<label class="field"><span>'+name+'</span>'+html+'</label>';
-const icon=i=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+(i===0?'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>':'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>')+'</svg>';
+const formatIcon=format=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+(format==='Online'?'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>':'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>')+'</svg>';
 function lesson(){
- stage.innerHTML='<h2>Choose your lesson</h2><p class="sub">Pick your year group, subject and how you’d like to meet.</p><div class="pair">'+field('Year group',select('grade',catalog.grades.map(g=>g.name),state.grade))+field('Subject',select('subject',grade().subjects.map(s=>s.name),state.subject))+'</div><fieldset><legend>Lesson format</legend><div class="formats">'+['Online','In person'].map((f,i)=>'<button class="format" data-format="'+f+'" aria-pressed="'+(state.format===f)+'">'+icon(i)+f+'</button>').join('')+'</div></fieldset><div class="actions"><button class="primary" id="next">Choose a time</button></div>';
+ stage.innerHTML='<h2>Choose your lesson</h2><p class="sub">Pick your year group, subject and how you’d like to meet.</p><div class="pair">'+field('Year group',select('grade',catalog.grades.map(g=>g.name),state.grade))+field('Subject',select('subject',grade().subjects.map(s=>s.name),state.subject))+'</div><fieldset><legend>Lesson format</legend><div class="formats">'+formats.map(f=>'<button class="format" data-format="'+f+'" aria-pressed="'+(state.format===f)+'">'+formatIcon(f)+f+'</button>').join('')+'</div></fieldset><div class="actions"><button class="primary" id="next">Choose a time</button></div>';
  $('#grade').onchange=e=>{state.grade=+e.target.value;state.subject=0;lesson();updateSummary();$('#grade').focus();};
  $('#subject').onchange=e=>{state.subject=+e.target.value;updateSummary();};
  document.querySelectorAll('[data-format]').forEach(b=>b.onclick=()=>{state.format=b.dataset.format;document.querySelectorAll('[data-format]').forEach(x=>x.setAttribute('aria-pressed',x===b));updateSummary();});
@@ -119,7 +120,7 @@ function locationFields(){
  return '<strong>Location in Qatar</strong><p class="hint">Allow location access to place your pin, or tap the map to choose a lesson location.</p>'
    +'<button type="button" id="locate" class="secondary">Use my current location</button><p class="hint" role="status" id="locationStatus"></p>'
    +'<div class="map" id="map" aria-label="Map of Qatar"></div>'
-   +'<div class="pin-summary"><span class="pin-icon">'+icon(1)+'</span><div><strong id="pinName">Your Pin</strong><output id="pinLabel" aria-live="polite"></output></div></div>'
+   +'<div class="pin-summary"><span class="pin-icon">'+formatIcon('In person')+'</span><div><strong id="pinName">Your Pin</strong><output id="pinLabel" aria-live="polite"></output></div></div>'
    +field('Building or entrance details','<input id="address" autocomplete="off" maxlength="240" placeholder="Building, street, zone or landmark" value="'+esc(state.address)+'">')
    +'<p class="hint" id="addressStatus" role="status">The pin is used to look up the nearest building.</p>'
    +'<details><summary>Enter coordinates manually</summary>'+field('Latitude, longitude','<input id="coords" placeholder="25.2854, 51.5310" value="'+esc(state.pin?.join(', ')||'')+'">')+'</details>'
