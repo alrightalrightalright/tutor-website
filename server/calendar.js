@@ -1,3 +1,4 @@
+import {pinAddress} from '../public/pin.js';
 import {need} from './config.js';
 import {HOUR} from '../public/duration.js';
 const stamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
@@ -64,7 +65,7 @@ function fold(line) {
   return out;
 }
 export async function insertEvent(env,row,data) {
-  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Little Study Studio//Tutoring//EN','BEGIN:VEVENT','UID:'+row.id+'@little-study-studio','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(row.slot),'DTEND:'+stamp(row.slot+(data.duration??1)*HOUR),'SUMMARY:'+escapeICS(data.subject+' – '+data.name),'LOCATION:'+escapeICS(data.format==='Online'?'Online':[data.address,'https://maps.google.com/?q='+data.pin.join(',')].filter(Boolean).join(' · ')),'DESCRIPTION:'+escapeICS(data.grade+' · '+data.school+' · '+data.phone),'TRANSP:OPAQUE','END:VEVENT','END:VCALENDAR',''].map(fold).join('\r\n');
+  const body=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Little Study Studio//Tutoring//EN','BEGIN:VEVENT','UID:'+row.id+'@little-study-studio','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(row.slot),'DTEND:'+stamp(row.slot+(data.duration??1)*HOUR),'SUMMARY:'+escapeICS(data.subject+' – '+data.name),'LOCATION:'+escapeICS(data.format==='Online'?'Online':[pinAddress(data.pin),data.address,'https://maps.google.com/?q='+data.pin.join(',')].filter(Boolean).join(' · ')),'DESCRIPTION:'+escapeICS(data.grade+' · '+data.school+' · '+data.phone),'TRANSP:OPAQUE','END:VEVENT','END:VCALENDAR',''].map(fold).join('\r\n');
   const r=await dav(env,eventUrl(env,row.id),'PUT',{'Content-Type':'text/calendar; charset=utf-8','If-None-Match':'*'},body);
   need([200,201,204].includes(r.status) || (r.status===412 && await exists(env,row.id)),'Calendar write is awaiting verification. Retry approval from the dashboard.',503);
 }

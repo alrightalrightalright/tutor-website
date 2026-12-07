@@ -1,3 +1,4 @@
+import {isQatarPin} from '../public/pin.js';
 import {HOUR} from '../public/duration.js';
 const subjects = ['Business Studies','English Language','Help with Coursework/Assignments'];
 export const defaults = {
@@ -45,10 +46,7 @@ export function slotsFor(day,c,now=Date.now()) {
   return Array.from({length:hours[1]-hours[0]},(_,i)=>mid+(hours[0]+i-3)*HOUR).filter(t=>t>now);
 }
 export const dohaDay=t=>new Date(t+3*HOUR).toISOString().slice(0,10);
-export function validPin(pin) {
-  return Array.isArray(pin) && pin.length===2 && pin.every(Number.isFinite) &&
-    pin[0]>=24.4 && pin[0]<=26.3 && pin[1]>=50.6 && pin[1]<=51.8;
-}
+export const validPin=isQatarPin;
 export function lessonData(b,c) {
   const grade=c.grades.find(g=>g.name===b.grade), subject=grade?.subjects.find(s=>s.name===b.subject);
   need(subject,'This lesson has changed. Please choose the year and subject again.');

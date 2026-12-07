@@ -42,7 +42,7 @@ Configure these runtime variables as secrets in your hosting dashboard. Keep cre
 3. After saving a request, the site opens a draft addressed to the tutor. The student taps **Send**. After approving or declining, the tutor opens the decision draft from the request and taps **Send**. Opening or closing a draft does not change the saved booking.
 4. Test a free time, a competing iCloud block, a decline, and both WhatsApp drafts on a phone in Qatar. Use consenting test recipients.
 
-Selecting or dragging a pin looks up its coordinates using [Qatar GIS](https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer). The student can correct the nearest address or enter one manually. The saved request includes the selected coordinates and the student-reviewed address. Contact details and names are excluded from lookup requests.
+On the details step, the browser requests the current location once. The student can retry, tap the map, or enter coordinates manually. Each pin displays a Plus Code with a nearby reference city, or a full code for remote locations. Reference city coordinates are rounded from [GeoNames](https://www.geonames.org/QA/largest-cities-in-qatar.html) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Selecting or dragging a pin also looks up its building details using [Qatar GIS](https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer). The student can correct the nearest address or enter one manually. The saved request includes the selected coordinates and the student-reviewed address. Contact details and names are excluded from lookup requests.
 
 ## Deploy from GitHub to Cloudflare
 

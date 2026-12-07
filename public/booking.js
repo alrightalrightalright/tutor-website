@@ -1,3 +1,4 @@
+import {pinAddress,isQatarPin,devicePinControl} from './pin.js';
 import {$,esc,rate,api} from './ui.js';
 import {hourLabel, lessonRange, lessonTotal} from './duration.js';
 import {requestText} from './whatsapp.js';
@@ -45,7 +46,7 @@ async function loadSlots(){
  $('#next').disabled=!state.slot;target.querySelectorAll('button').forEach(b=>b.onclick=()=>{state.slot=+b.dataset.time;target.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#next').disabled=false;updateSummary();});
  }catch(e){if(current===generation){target.textContent='';$('#error').textContent=e.message;}}
 }
-let leaflet;
+let leaflet, locationRequested=false;
 function loadMap(){
  if(window.L)return Promise.resolve(window.L);
  if(!leaflet)leaflet=new Promise((resolve,reject)=>{
@@ -53,22 +54,35 @@ function loadMap(){
  const js=document.createElement('script');js.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';js.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=';js.crossOrigin='anonymous';js.onload=()=>resolve(window.L);js.onerror=()=>{leaflet=null;reject()};document.head.append(js);
  });return leaflet;
 }
-function showMap(){
+function showMap(refreshDraft){
  const target=$('#map'), coords=$('#coords'), address=$('#address'), hint=$('#addressStatus');
+ const pinLabel=$('#pinLabel'), pinName=$('#pinName'), locate=$('#locate'), locationStatus=$('#locationStatus');
  let marker, revision=0, coordinatesEdited=false;
+ function renderPin(){
+   const name=$('#name').value.trim().split(/\s+/)[0];
+   pinName.textContent=name ? name+'’s Pin' : 'Your Pin';
+   pinLabel.textContent=state.pin ? pinAddress(state.pin) : 'Choose a location';
+   refreshDraft();
+ }
+ $('#name').addEventListener('input',renderPin);
+ renderPin();
+ const device=devicePinControl(navigator.geolocation,locate,locationStatus,point=>{
+   selectPin(point);
+   map?.setView(state.pin,16);
+ });
  async function lookup(pin){
    const version=++revision;
    hint.textContent='Looking up the nearest address…';
    try{
      const result=await api('/api/address',{pin});
      if(version!==revision || !target.isConnected)return;
-     address.value=result.address;state.address=result.address;
-     hint.textContent=result.address?'Nearest mapped address. Check the building, street and zone before booking.':'No nearby address found. Enter the address or a landmark below.';
+     address.value=result.address;state.address=result.address;refreshDraft();
+     hint.textContent=result.address?'Check the suggested building details against your blue plate.':'You can add a building or landmark.';
    }catch{
-     if(version===revision && target.isConnected)hint.textContent='Address lookup is unavailable. You can enter the address below.';
+     if(version===revision && target.isConnected)hint.textContent='You can add building or entrance details manually.';
    }
  }
- address.oninput=()=>{++revision;state.address=address.value;hint.textContent='Your address will be shared with the map pin.';};
+ address.oninput=()=>{device.cancel();++revision;state.address=address.value;refreshDraft();hint.textContent='Your address will be shared with the map pin.';};
  const paint=pin=>{
    if(!map)return;
    if(marker){marker.setLatLng(pin);return;}
@@ -77,19 +91,21 @@ function showMap(){
    marker.on('dragend',()=>{const point=marker.getLatLng();selectPin([point.lat,point.lng]);});
  };
  const selectPin=point=>{
+   device.cancel();
    coords.value=point.map(n=>n.toFixed(5)).join(', ');
-   const pin=readPin();++revision;
+   const pin=readPin();
    if(!pin){
      if(marker){marker.remove();marker=null;}
-     state.pin=null;state.address='';address.value='';hint.textContent='Place the pin in Qatar.';return;
+     ++revision;state.pin=null;state.address='';address.value='';renderPin();hint.textContent='Place the pin in Qatar.';return;
    }
    paint(pin);
-   if(state.pin && pin.every((v,i)=>v===state.pin[i]) && state.address)return;
-   state.pin=pin;state.address='';address.value='';addressLookup=lookup(pin);
+   if(state.pin && pin.every((v,i)=>v===state.pin[i]) && state.address){renderPin();return;}
+   state.pin=pin;state.address='';address.value='';renderPin();addressLookup=lookup(pin);
  };
- coords.oninput=()=>{coordinatesEdited=true;++revision;state.pin=null;state.address='';address.value='';hint.textContent='Finish entering the coordinates to look up the address.';};
+ coords.oninput=()=>{device.cancel();if(marker){marker.remove();marker=null;}coordinatesEdited=true;++revision;state.pin=null;state.address='';address.value='';renderPin();hint.textContent='Finish entering the coordinates to look up the address.';};
  coords.onblur=()=>{if(!coordinatesEdited)return;coordinatesEdited=false;const p=readPin();if(p){selectPin(p);map?.setView(p,16);}else{hint.textContent='Enter valid coordinates in Qatar.';}};
  if(state.pin && !state.address)addressLookup=lookup(state.pin);
+ if(!locationRequested){locationRequested=true;device.request();}
  loadMap().then(L=>{
    if(!target.isConnected)return;
    map=L.map(target,{scrollWheelZoom:false,minZoom:7,maxBounds:[[24.1,50.3],[26.6,52.1]]}).setView(state.pin||[25.2854,51.531],state.pin?16:11);
@@ -98,18 +114,30 @@ function showMap(){
    map.on('click',({latlng})=>selectPin([latlng.lat,latlng.lng]));
  }).catch(()=>{if(target.isConnected)target.textContent='Map unavailable. Enter coordinates below to choose your location.';});
 }
-function readPin(){const bits=$('#coords').value.split(',').map(s=>s.trim());if(bits.length!==2||bits.some(v=>!v))return null;const p=bits.map(Number);return p.every(Number.isFinite)&&p[0]>=24.4&&p[0]<=26.3&&p[1]>=50.6&&p[1]<=51.8?p:null;}
+function readPin(){const bits=$('#coords').value.split(',').map(s=>s.trim());if(bits.length!==2||bits.some(v=>!v))return null;const p=bits.map(Number);return isQatarPin(p)?p:null;}
+function locationFields(){
+ return '<strong>Location in Qatar</strong><p class="hint">Allow location access to place your pin, or tap the map to choose a lesson location.</p>'
+   +'<button type="button" id="locate" class="secondary">Use my current location</button><p class="hint" role="status" id="locationStatus"></p>'
+   +'<div class="map" id="map" aria-label="Map of Qatar"></div>'
+   +'<div class="pin-summary"><span class="pin-icon">'+icon(1)+'</span><div><strong id="pinName">Your Pin</strong><output id="pinLabel" aria-live="polite"></output></div></div>'
+   +field('Building or entrance details','<input id="address" autocomplete="off" maxlength="240" placeholder="Building, street, zone or landmark" value="'+esc(state.address)+'">')
+   +'<p class="hint" id="addressStatus" role="status">The pin is used to look up the nearest building.</p>'
+   +'<details><summary>Enter coordinates manually</summary>'+field('Latitude, longitude','<input id="coords" placeholder="25.2854, 51.5310" value="'+esc(state.pin?.join(', ')||'')+'">')+'</details>'
+   +'<p class="hint">Address data from <a href="https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer" target="_blank" rel="noreferrer">Qatar GIS</a> and place names from <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>.</p>';
+}
 function details(){
  const input=(key,attr)=>'<input id="'+key+'" '+attr+' value="'+esc(state[key])+'">';
- stage.innerHTML='<h2>Your details</h2><p class="sub">Your tutor uses these details to review your request.</p>'+(!live?'<p class="notice">Preview only. You can explore this form without entering personal details.</p>':'')+'<form id="form">'+field('Full name',input('name','required maxlength="100" autocomplete="name"'))+field('School or university',input('school','required maxlength="140" autocomplete="organization"'))+field('WhatsApp phone number',input('phone','required type="tel" autocomplete="tel"'))+'<strong>Location in Qatar</strong><p class="hint">Tap the map, then drag the pin to your entrance. The pin coordinates are used for the Qatar GIS address lookup.</p><div class="map" id="map" aria-label="Map of Qatar"></div>'+'<p class="hint" id="addressStatus" role="status">Check the address against your building’s blue plate.</p>'+field('Address','<input id="address" autocomplete="off" maxlength="240" placeholder="Building, street, zone or landmark" value="'+esc(state.address)+'">')+'<p class="hint">Address data from <a href="https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer" target="_blank" rel="noreferrer">Qatar GIS</a>.</p>'+field('Latitude, longitude','<input id="coords" placeholder="25.2854, 51.5310" required value="'+esc(state.pin?.join(', ')||'')+'">')+field(subject().rate===null?'Assignment details for your quote':'Lesson notes (optional)','<textarea maxlength="450" id="notes" '+(subject().rate===null?'required':'')+'>'+esc(state.notes)+'</textarea>')+'<label class="check"><input type="checkbox" id="remember" '+(state.remember?'checked':'')+'>Remember my details on this device</label><button type="button" class="linkbtn" id="forget">Forget my details</button><label class="check"><input type="checkbox" id="consent" required '+(state.consent?'checked':'')+'>I agree to share my booking details with the tutor on WhatsApp and receive their decision by WhatsApp.</label>'+error+'<div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="send" '+(!live?'disabled':'')+'>Request lesson &amp; open WhatsApp</button></div></form>';
+ stage.innerHTML='<h2>Your details</h2><p class="sub">Your tutor uses these details to review your request.</p>'+(!live?'<p class="notice">Preview only. You can explore this form without entering personal details.</p>':'')+'<form id="form">'+field('Full name',input('name','required maxlength="100" autocomplete="name"'))+field('School or university',input('school','required maxlength="140" autocomplete="organization"'))+field('WhatsApp phone number',input('phone','required type="tel" autocomplete="tel"'))+locationFields()+field(subject().rate===null?'Assignment details for your quote':'Lesson notes (optional)','<textarea maxlength="450" id="notes" '+(subject().rate===null?'required':'')+'>'+esc(state.notes)+'</textarea>')+'<label class="check"><input type="checkbox" id="remember" '+(state.remember?'checked':'')+'>Remember my details on this device</label><button type="button" class="linkbtn" id="forget">Forget my details</button><label class="check"><input type="checkbox" id="consent" required '+(state.consent?'checked':'')+'>I agree to share my booking details with the tutor on WhatsApp and receive their decision by WhatsApp.</label>'+error+'<div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="send" '+(!live?'disabled':'')+'>Request lesson &amp; open WhatsApp</button></div></form>';
+ let refreshDraft=()=>{};
  if(!live){
    const example=document.createElement('details');
    example.className='draft-example';
    example.innerHTML='<summary>Preview a WhatsApp request</summary><p class="hint">Example details for the selected lesson.</p><pre></pre>';
-   example.ontoggle=()=>{if(example.open)example.querySelector('pre').textContent=requestText('example1',state.slot,{grade:grade().name,subject:subject().name,rate:subject().rate,format:state.format,duration:state.duration,name:'Example student',school:'Example school',phone:'+974 XXXX XXXX',pin:state.pin||[25.28842,51.53220],address:state.pin?state.address:'Building 23, Street 950, Zone 1, Qatar',notes:''});};
+   refreshDraft=()=>{if(example.open)example.querySelector('pre').textContent=requestText('example1',state.slot,{grade:grade().name,subject:subject().name,rate:subject().rate,format:state.format,duration:state.duration,name:'Example student',school:'Example school',phone:'+974 XXXX XXXX',pin:state.pin||[25.28842,51.53220],address:state.pin?state.address:'Building 23, Street 950, Zone 1, Qatar',notes:''});};
+   example.ontoggle=refreshDraft;
    stage.querySelector('form').before(example);
  }
- showMap();const sync=()=>{for(const k of ['name','school','phone','address','notes'])state[k]=$('#'+k).value;state.remember=$('#remember').checked;state.consent=$('#consent').checked;state.pin=readPin();};
+ showMap(refreshDraft);const sync=()=>{for(const k of ['name','school','phone','address','notes'])state[k]=$('#'+k).value;state.remember=$('#remember').checked;state.consent=$('#consent').checked;state.pin=readPin();};
  $('#back').onclick=()=>{sync();move(1);};
  $('#remember').onchange=e=>{if(!e.target.checked){try{localStorage.removeItem(storageKey)}catch{}}};
  $('#forget').onclick=()=>{try{localStorage.removeItem(storageKey)}catch{}Object.assign(state,{name:'',school:'',phone:'+974 ',pin:null,address:'',remember:false,consent:false});move(2);};

@@ -1,5 +1,7 @@
 import {hourLabel, lessonRange, lessonTotal} from './duration.js';
 
+import {pinAddress} from './pin.js';
+
 export function whatsappNumber(value) {
   if (typeof value !== 'string') return '';
   let number = value.trim().replace(/[\s()-]/g, '');
@@ -25,6 +27,7 @@ export function requestText(id, slot, data) {
     'Name: ' + data.name,
     'School: ' + data.school,
     'Phone: ' + data.phone,
+    'Pin: ' + pinAddress(data.pin),
     ...(data.address ? ['Address: ' + data.address] : []),
     'Map pin: https://maps.google.com/?q=' + data.pin.join(',')
   ];

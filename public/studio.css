@@ -11,3 +11,10 @@ h2{font-size:1.55rem;line-height:1.2;letter-spacing:-.035em;margin:0 0 8px;font-
 .map-pin span{display:block;width:24px;height:24px;border-radius:50% 50% 50% 0;background:#75498e;border:2px solid white;box-shadow:0 1px 5px #30283b75;transform:rotate(-45deg);margin:3px 0}
 .map-pin span::after{content:'';display:block;width:7px;height:7px;border-radius:50%;background:white;margin:6px}
 .draft-link{display:inline-block;text-decoration:none}.draft-example{margin:15px 0}.draft-example summary{cursor:pointer;font-weight:700;color:var(--accent)}.draft-example pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55}
+
+.pin-summary{display:flex;align-items:center;gap:.8rem;padding:.7rem 0;margin:.2rem 0 1rem}
+.pin-summary strong,.pin-summary output{display:block}
+.pin-summary output{color:var(--muted);font-size:1rem;margin-top:.15rem}
+.pin-icon{display:grid;place-items:center;width:2.8rem;height:2.8rem;border-radius:.7rem;background:var(--mint);color:#326655;flex:none}
+.pin-icon svg{width:1.5rem;height:1.5rem}
+#locationStatus:empty{display:none}
