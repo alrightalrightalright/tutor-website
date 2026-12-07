@@ -27,23 +27,25 @@ test('booking, concurrency guard, changed availability, quotes, WhatsApp drafts 
   if(options.method==='GET')return new Response('',{status:404});
   throw new Error('Unexpected outbound request');
  });
- const b={id:crypto.randomUUID(),slot,duration:2,grade:'Year 9',subject:'Help with Coursework/Assignments',format:'In person',rate:null,name:'Test Student',school:'Example',phone:'12345678',pin:[25.28,51.53],address:'Building 23, Street 950 & Zone 1',notes:'Outline review & examples',consent:true};
+ const b={id:crypto.randomUUID(),slot,duration:2,grade:'Year 9',subject:'Help with Coursework/Assignments',format:'In person',rate:null,name:'Test Student',newStudent:true,phone:'12345678',pin:[25.28,51.53],address:'Building 23, Street 950 & Zone 1',notes:'Outline review & examples',consent:true};
  assert.equal((await call('tutor/data')).status,403);
  assert.equal((await call('request',{...b,consent:false})).status,400);
  for(const duration of [0,-1,1.5,25,null,'2'])assert.equal((await call('request',{...b,duration})).status,400);
  const closingSlot=slotsFor(tomorrow,defaults).at(-1);
  assert.equal((await call('request',{...b,slot:closingSlot})).status,409);
+ assert.equal((await call('request',{...b,pin:null})).status,400);
  const first=await call('request',b);
  assert.equal(first.status,201);
  const {whatsappUrl}=await first.json(), draft=new URL(whatsappUrl);
  assert.equal(draft.origin,'https://wa.me');
  assert.equal(draft.pathname,'/97455550000');
  const message=draft.searchParams.get('text');
- for(const value of [b.name,b.school,'+97412345678',b.address,'25.28,51.53',b.notes,'Quote requested','2 hours',b.format,b.grade,b.subject]){
+ for(const value of [b.name,'New student','+97412345678',b.address,'25.28,51.53',b.notes,'Quote requested','2 hours',b.format,b.grade,b.subject]){
    assert.ok(message.includes(value),value);
  }
  assert.equal((await (await call('request',b)).json()).whatsappUrl,whatsappUrl);
  assert.equal((await call('request',{...b,duration:1})).status,409);
+ assert.equal((await call('request',{...b,newStudent:false})).status,409);
  assert.equal(events.size,0);
  assert.equal((await (await call('tutor/data',null,true)).json()).rows[0].status,'pending');
  const other={...b,id:crypto.randomUUID(),slot:slot+HOUR};delete other.duration;
@@ -71,6 +73,20 @@ test('booking, concurrency guard, changed availability, quotes, WhatsApp drafts 
  assert.equal((await decision(other.id,'decline',null)).status,200);assert.equal(events.size,1);
  const declined=(await decisions()).find(r=>r.id===other.id);
  assert.match(decisionText(declined),/unable to confirm/);
+ // Stale clients may still include a school or a pin. Neither belongs on a returning request.
+ const returning={...b,id:crypto.randomUUID(),slot:slot+2*HOUR,newStudent:false,school:'Previous school'};
+ const returned=await call('request',returning);
+ assert.equal(returned.status,201);
+ const returningDraft=new URL((await returned.json()).whatsappUrl).searchParams.get('text');
+ assert.doesNotMatch(returningDraft,/School:|Previous school|Address:|Map pin:|maps\.google|Building 23|New student/i);
+ const saved=(await decisions()).find(r=>r.id===returning.id).data;
+ for(const key of ['pin','address','school'])assert.equal(Object.hasOwn(saved,key),false);
+ assert.equal((await decision(returning.id,'approve',300)).status,200);
+ assert.match(eventBody,/LOCATION:In person\r\n/);
+ assert.doesNotMatch(eventBody,/undefined|Previous school|maps\.google/);
+ const noLocation={...returning,id:crypto.randomUUID(),slot:closingSlot,duration:1};
+ delete noLocation.pin;delete noLocation.address;delete noLocation.school;
+ assert.equal((await call('request',noLocation)).status,201);
  const catalog=structuredClone(defaults);catalog.grades[0].subjects[0].rate=260;
  assert.equal((await call('tutor/catalog',{catalog,revision:0},true)).status,200);
  assert.equal((await call('tutor/catalog',{catalog,revision:0},true)).status,409);

@@ -52,14 +52,16 @@ export function lessonData(b,c) {
   need(subject,'This lesson has changed. Please choose the year and subject again.');
   need(b.rate===subject.rate,'The rate has changed. Please review the lesson again.',409);
   need(['Online','In person'].includes(b.format),'Choose a lesson format.');
-  need(cleanString(b.name,100) && cleanString(b.school,140),'Enter your full name and school.');
+  need(cleanString(b.name,100),'Enter your full name.');
   let phone=String(b.phone||'').replace(/[\s()-]/g,'');
   if(/^\d{8}$/.test(phone)) phone='+974'+phone;
   need(/^\+[1-9]\d{7,14}$/.test(phone),'Enter a phone number with its country code.');
-  need(validPin(b.pin),'Place the pin in Qatar.');
+  need(b.newStudent===undefined || typeof b.newStudent==='boolean','Check the new student selection.');
+  const newStudent=b.newStudent===true;
+  if(newStudent)need(validPin(b.pin),'Place the pin in Qatar.');
   need(typeof b.notes==='string' && b.notes.length<=450 && (subject.rate!==null || b.notes.trim().length>0),'Add a short description for a quoted lesson (up to 450 characters).');
   need(b.consent===true,'Please allow WhatsApp updates for this request.');
-  const address=b.address??'';
+  const address=newStudent ? (b.address??'') : '';
   need(typeof address==='string' && address.length<=240 && (!address.trim() || cleanString(address,240)),'Check the address (up to 240 characters).');
-  return {address:address.trim(),duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),school:b.school.trim(),phone,pin:b.pin.map(n=>Number(n.toFixed(5))),notes:b.notes.trim(),consent:true};
+  return {newStudent,...(newStudent?{pin:b.pin.map(n=>Number(n.toFixed(5))),address:address.trim()}:{}),duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),phone,notes:b.notes.trim(),consent:true};
 }

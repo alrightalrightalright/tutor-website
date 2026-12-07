@@ -25,12 +25,14 @@ export function requestText(id, slot, data) {
     'Hi! I’d like to request this lesson.',
     ...lessonDetails(slot, data),
     'Name: ' + data.name,
-    'School: ' + data.school,
-    'Phone: ' + data.phone,
-    'Pin: ' + pinAddress(data.pin),
-    ...(data.address ? ['Address: ' + data.address] : []),
-    'Map pin: https://maps.google.com/?q=' + data.pin.join(',')
+    'Phone: ' + data.phone
   ];
+  if (data.newStudent) lines.push('New student');
+  if (data.pin) {
+    lines.push('Pin: ' + pinAddress(data.pin));
+    if (data.address) lines.push('Address: ' + data.address);
+    lines.push('Map pin: https://maps.google.com/?q=' + data.pin.join(','));
+  }
   if (data.notes) lines.push('Notes: ' + data.notes);
   lines.push('Request ' + id.slice(0, 8).toUpperCase());
   return lines.join('\n');

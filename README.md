@@ -1,6 +1,6 @@
 # Kayla's Tutoring
 
-A mobile-friendly tutoring request site for Qatar. Students choose a year, subject, lesson format and a start time in Doha time. Lesson lengths increase in one-hour increments and must fit within uninterrupted tutor availability. They enter their full name, school, WhatsApp number and map pin. Coursework requests include a description for a quote. Students can opt to remember their contact details in the same browser and clear them from the details screen.
+A mobile-friendly tutoring request site for Qatar. Students choose a year, subject, lesson format and a start time in Doha time. Lesson lengths increase in one-hour increments and must fit within uninterrupted tutor availability. They enter their full name and WhatsApp number. New students check a box to add their map pin. Coursework requests include a description for a quote. Students can opt to remember their contact details in the same browser and clear them from the details screen.
 
 ## GitHub Pages
 
@@ -46,7 +46,7 @@ Configure these runtime variables as secrets in your hosting dashboard. Keep cre
 3. After saving a request, the site opens a draft addressed to the tutor. The student taps **Send**. After approving or declining, the tutor opens the decision draft from the request and taps **Send**. Opening or closing a draft does not change the saved booking.
 4. Test a free time, a competing iCloud block, a decline, and both WhatsApp drafts on a phone in Qatar. Use consenting test recipients.
 
-On the details step, the browser requests the current location once. The student can retry, tap the map, or enter coordinates manually. Each pin displays a Plus Code with a nearby reference city, or a full code for remote locations. Reference city coordinates are rounded from [GeoNames](https://www.geonames.org/QA/largest-cities-in-qatar.html) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Selecting or dragging a pin also looks up its building details using [Qatar GIS](https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer). The student can correct the nearest address or enter one manually. The saved request includes the selected coordinates and the student-reviewed address. Contact details and names are excluded from lookup requests.
+Checking **I’m a new student** opens the location picker and requests the current location. Returning students leave the checkbox clear and submit without sharing a location. Only name and phone are remembered on the device. The student can retry, tap the map, or enter coordinates manually. Each pin displays a Plus Code with a nearby reference city, or a full code for remote locations. Reference city coordinates are rounded from [GeoNames](https://www.geonames.org/QA/largest-cities-in-qatar.html) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Selecting or dragging a pin also looks up its building details using [Qatar GIS](https://services.gisqatar.org.qa/server/rest/services/Vector/QARS_WGS84_LOCATOR/GeocodeServer). The student can correct the nearest address or enter one manually. The saved request includes the selected coordinates and the student-reviewed address. Contact details and names are excluded from lookup requests.
 
 ## Deploy from GitHub to Cloudflare
 

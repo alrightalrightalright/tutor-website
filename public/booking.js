@@ -6,9 +6,16 @@ const storageKey='little-study-studio.student.v1';
 const stage=$('#stage'), error='<p class="error" role="alert" id="error"></p>';
 const day=t=>new Date(t+10800000).toISOString().slice(0,10);
 const formats=['In person','Online'];
-const state={id:crypto.randomUUID(),grade:0,subject:0,format:formats[0],slot:null,duration:1,day:day(Date.now()+86400000),name:'',school:'',phone:'+974 ',pin:null,address:'',notes:'',consent:false,remember:false};
+const state={id:crypto.randomUUID(),grade:0,subject:0,format:formats[0],slot:null,duration:1,day:day(Date.now()+86400000),name:'',newStudent:false,phone:'+974 ',pin:null,address:'',notes:'',consent:false,remember:false};
 let catalog,live=false,step=0,generation=0,map,addressLookup=Promise.resolve();
-try{const saved=JSON.parse(localStorage.getItem(storageKey));if(saved){for(const key of ['name','school','phone','address'])if(typeof saved[key]==='string')state[key]=saved[key];if(Array.isArray(saved.pin)&&saved.pin.length===2&&saved.pin.every(Number.isFinite))state.pin=saved.pin;state.remember=true;}}catch{}
+try{
+ const saved=JSON.parse(localStorage.getItem(storageKey));
+ if(saved){
+   for(const key of ['name','phone'])if(typeof saved[key]==='string')state[key]=saved[key];
+   state.remember=true;
+   localStorage.setItem(storageKey,JSON.stringify({name:state.name,phone:state.phone}));
+ }
+}catch{}
 const grade=()=>catalog.grades[state.grade],subject=()=>grade().subjects[state.subject];
 function updateSummary(){
  const rows=[['Year group',grade().name],['Subject',subject().name],['Format',state.format],['Hourly rate',rate(subject().rate)],['Duration',hourLabel(state.duration)],['Time',state.slot?lessonRange(state.slot,state.duration):'Choose a time']];
@@ -65,7 +72,7 @@ function showMap(refreshDraft){
    pinLabel.textContent=state.pin ? pinAddress(state.pin) : 'Choose a location';
    refreshDraft();
  }
- $('#name').addEventListener('input',renderPin);
+ $('#name').oninput=renderPin;
  renderPin();
  const device=devicePinControl(navigator.geolocation,locate,locationStatus,point=>{
    selectPin(point);
@@ -128,27 +135,52 @@ function locationFields(){
 }
 function details(){
  const input=(key,attr)=>'<input id="'+key+'" '+attr+' value="'+esc(state[key])+'">';
- stage.innerHTML='<h2>Your details</h2><p class="sub">Your tutor uses these details to review your request.</p>'+(!live?'<p class="notice">Preview only. You can explore this form without entering personal details.</p>':'')+'<form id="form">'+field('Full name',input('name','required maxlength="100" autocomplete="name"'))+field('School or university',input('school','required maxlength="140" autocomplete="organization"'))+field('WhatsApp phone number',input('phone','required type="tel" autocomplete="tel"'))+locationFields()+field(subject().rate===null?'Assignment details for your quote':'Lesson notes (optional)','<textarea maxlength="450" id="notes" '+(subject().rate===null?'required':'')+'>'+esc(state.notes)+'</textarea>')+'<label class="check"><input type="checkbox" id="remember" '+(state.remember?'checked':'')+'>Remember my details on this device</label><button type="button" class="linkbtn" id="forget">Forget my details</button><label class="check"><input type="checkbox" id="consent" required '+(state.consent?'checked':'')+'>I agree to share my booking details with the tutor on WhatsApp and receive their decision by WhatsApp.</label>'+error+'<div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="send" '+(!live?'disabled':'')+'>Request lesson &amp; open WhatsApp</button></div></form>';
+ stage.innerHTML='<h2>Your details</h2><p class="sub">Your tutor uses these details to review your request.</p>'+(!live?'<p class="notice">Preview only. You can explore this form without entering personal details.</p>':'')+'<form id="form">'+field('Full name',input('name','required maxlength="100" autocomplete="name"'))+field('WhatsApp phone number',input('phone','required type="tel" autocomplete="tel"'))+'<label class="check"><input type="checkbox" id="newStudent" aria-controls="studentLocation" '+(state.newStudent?'checked':'')+'>I’m a new student</label><div id="studentLocation"></div>'+field(subject().rate===null?'Assignment details for your quote':'Lesson notes (optional)','<textarea maxlength="450" id="notes" '+(subject().rate===null?'required':'')+'>'+esc(state.notes)+'</textarea>')+'<label class="check"><input type="checkbox" id="remember" '+(state.remember?'checked':'')+'>Remember my details on this device</label><button type="button" class="linkbtn" id="forget">Forget my details</button><label class="check"><input type="checkbox" id="consent" required '+(state.consent?'checked':'')+'>I agree to share my booking details with the tutor on WhatsApp and receive their decision by WhatsApp.</label>'+error+'<div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="send" '+(!live?'disabled':'')+'>Request lesson &amp; open WhatsApp</button></div></form>';
  let refreshDraft=()=>{};
  if(!live){
    const example=document.createElement('details');
    example.className='draft-example';
    example.innerHTML='<summary>Preview a WhatsApp request</summary><p class="hint">Example details for the selected lesson.</p><pre></pre>';
-   refreshDraft=()=>{if(example.open)example.querySelector('pre').textContent=requestText('example1',state.slot,{grade:grade().name,subject:subject().name,rate:subject().rate,format:state.format,duration:state.duration,name:'Example student',school:'Example school',phone:'+974 XXXX XXXX',pin:state.pin||[25.28842,51.53220],address:state.pin?state.address:'Building 23, Street 950, Zone 1, Qatar',notes:''});};
+   refreshDraft=()=>{if(example.open)example.querySelector('pre').textContent=requestText('example1',state.slot,{grade:grade().name,subject:subject().name,rate:subject().rate,format:state.format,duration:state.duration,name:'Example student',phone:'+974 XXXX XXXX',newStudent:state.newStudent,pin:state.pin,address:state.address,notes:''});};
    example.ontoggle=refreshDraft;
    stage.querySelector('form').before(example);
  }
- showMap(refreshDraft);const sync=()=>{for(const k of ['name','school','phone','address','notes'])state[k]=$('#'+k).value;state.remember=$('#remember').checked;state.consent=$('#consent').checked;state.pin=readPin();};
+ const renderLocation=()=>{
+   const panel=$('#studentLocation');
+   if(map){map.remove();map=null;}
+   $('#name').oninput=null;
+   if(state.newStudent){
+     panel.innerHTML=locationFields();
+     showMap(refreshDraft);
+   }else{
+     panel.replaceChildren();
+     state.pin=null;state.address='';locationRequested=false;
+     addressLookup=Promise.resolve();
+   }
+   refreshDraft();
+ };
+ $('#newStudent').onchange=e=>{
+   state.newStudent=e.target.checked;
+   $('#error').textContent='';
+   renderLocation();
+ };
+ renderLocation();
+ const sync=()=>{
+   for(const k of ['name','phone','notes'])state[k]=$('#'+k).value;
+   state.remember=$('#remember').checked;state.consent=$('#consent').checked;
+   if(state.newStudent){state.pin=readPin();state.address=$('#address').value;}
+ };
  $('#back').onclick=()=>{sync();move(1);};
  $('#remember').onchange=e=>{if(!e.target.checked){try{localStorage.removeItem(storageKey)}catch{}}};
- $('#forget').onclick=()=>{try{localStorage.removeItem(storageKey)}catch{}Object.assign(state,{name:'',school:'',phone:'+974 ',pin:null,address:'',remember:false,consent:false});move(2);};
- $('#form').onsubmit=async e=>{e.preventDefault();if(!live)return;sync();if(!state.pin){$('#error').textContent='Choose a location in Qatar.';return;}
+ $('#forget').onclick=()=>{try{localStorage.removeItem(storageKey)}catch{}Object.assign(state,{name:'',newStudent:false,phone:'+974 ',pin:null,address:'',remember:false,consent:false});move(2);};
+ $('#form').onsubmit=async e=>{e.preventDefault();if(!live)return;sync();if(state.newStudent && !state.pin){$('#error').textContent='Choose a location in Qatar.';return;}
  $('#send').disabled=true;try{
  await addressLookup;
  if(!$('#send'))return;
  sync();
- const saved=await api('/api/request',{...state,grade:grade().name,subject:subject().name,rate:subject().rate});
- try{if(state.remember)localStorage.setItem(storageKey,JSON.stringify({name:state.name,school:state.school,phone:state.phone,pin:state.pin,address:state.address}));else localStorage.removeItem(storageKey);}catch{}
+ const {pin,address,...booking}=state;
+ const saved=await api('/api/request',{...booking,...(state.newStudent?{pin,address}:{}),grade:grade().name,subject:subject().name,rate:subject().rate});
+ try{if(state.remember)localStorage.setItem(storageKey,JSON.stringify({name:state.name,phone:state.phone}));else localStorage.removeItem(storageKey);}catch{}
  if(map){map.remove();map=null;}
  stage.innerHTML='<h2>Request saved</h2><p>Your lesson request is pending tutor approval. Tap <strong>Send</strong> in WhatsApp to share the booking details.</p><p class="hint">Reference '+esc(state.id.slice(0,8).toUpperCase())+'</p><div class="actions"><a class="secondary" href="/">Request another lesson</a><a id="openDraft" class="primary" target="_blank" rel="noopener noreferrer">Open WhatsApp draft</a></div>';
  $('#openDraft').href=saved.whatsappUrl;

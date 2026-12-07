@@ -79,7 +79,11 @@ async function submit(req,env,b) {
   const key=Array.from(await digest(env.TUTOR_KEY+'|'+(req.headers.get('cf-connecting-ip')||'local')+'|'+data.phone),x=>x.toString(16).padStart(2,'0')).join('');
   const old=await db.prepare('SELECT fingerprint,slot,data FROM bookings WHERE id=?').bind(b.id).first();
   const draftFor=row=>whatsappLink(tutorNumber(env,catalog),requestText(b.id,row.slot,JSON.parse(row.data)));
-  const sameRequest=row=>row.fingerprint===key && row.slot===slot && (JSON.parse(row.data).duration??1)===data.duration;
+  const sameRequest=row=>{
+    const previous=JSON.parse(row.data);
+    return row.fingerprint===key && row.slot===slot && (previous.duration??1)===data.duration &&
+      Boolean(previous.pin)===Boolean(data.pin);
+  };
   if(old){
     need(sameRequest(old),'Please start a new request.',409);
     return draftFor(old);
