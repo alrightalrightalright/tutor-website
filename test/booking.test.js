@@ -9,6 +9,7 @@ import {decisionText,whatsappLink,whatsappNumber} from '../public/whatsapp.js';
 import {readBusy} from '../server/calendar.js';
 function database(){
  const sql=new DatabaseSync(':memory:');sql.exec(readFileSync(new URL('../drizzle/0000_studio.sql',import.meta.url),'utf8'));
+ sql.exec(readFileSync(new URL('../drizzle/0002_calendar_blocks.sql',import.meta.url),'utf8'));
  function stmt(query,params=[]){const s=sql.prepare(query);return {bind:(...args)=>stmt(query,args),first:()=>s.get(...params),all:()=>({results:s.all(...params)}),run:()=>({meta:s.run(...params)})};}
  return {prepare:stmt,batch:xs=>{sql.exec('BEGIN');try{const r=xs.map(x=>x.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 }
@@ -99,5 +100,36 @@ test('booking, concurrency guard, changed availability, quotes, WhatsApp drafts 
  assert.equal(publicConfig.live,true);
  assert.equal(publicConfig.catalog.tutorPhone,undefined);
  assert.equal(whatsappNumber('abc'),'');
- delete env.ICLOUD_USER;assert.equal((await call('request',{...b,id:crypto.randomUUID()})).status,503);
+ delete env.ICLOUD_USER;assert.equal((await (await call('catalog')).json()).live,true);
+});
+
+test('standalone calendar protects entries and shares availability with student bookings',async t=>{
+ const env={DB:database(),TUTOR_KEY:'k'.repeat(40),TUTOR_WHATSAPP:'+97455550000'};
+ const outbound=t.mock.method(globalThis,'fetch',()=>{throw Error('Standalone calendar contacted an external service');});
+ const call=(path,body,admin=false)=>api(new Request('https://test.example/api/'+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...(admin?{authorization:'Bearer '+env.TUTOR_KEY}:{})},body:body?JSON.stringify(body):undefined}),env);
+ const day=dohaDay(Date.now()+86400000), [first,second,third]=slotsFor(day,defaults);
+ const week='tutor/week?day='+day;
+ const entries=async()=> (await (await call(week,null,true)).json()).entries;
+ const open=async()=> (await (await call('slots?day='+day+'&duration=2')).json()).slots;
+ const request={id:crypto.randomUUID(),name:'Test Student',duration:2,slot:first,grade:'Year 9',rate:250,subject:'English Language',format:'Online',phone:'12345678',notes:'',consent:true};
+ const block={action:'add',start:second+HOUR/2,end:third,label:'Private appointment'};
+ const approve=()=>call('tutor/decision',{id:request.id,action:'approve'},true);
+ assert.equal((await call(week)).status,403);
+ assert.equal((await call('tutor/block',block)).status,403);
+ assert.equal((await call('request',request)).status,201);
+ assert.deepEqual(await entries(),[]);
+ assert.equal((await call('tutor/block',block,true)).status,200);
+ assert.ok(!(await open()).includes(first));
+ assert.equal((await call('request',{...request,id:crypto.randomUUID()})).status,409);
+ assert.equal((await approve()).status,409);
+ const [busy]=await entries();
+ assert.equal(busy.label,block.label);
+ assert.equal((await call('tutor/block',{action:'remove',id:busy.id},true)).status,200);
+ assert.ok((await open()).includes(first));
+ assert.equal((await approve()).status,200);
+ assert.deepEqual((await entries()).map(({label,start,end,kind})=>[label,start,end,kind]),[[request.name,first,third,'lesson']]);
+ assert.ok(!(await open()).includes(second));
+ assert.equal((await call('tutor/block',block,true)).status,409);
+ assert.equal((await call('tutor/block',{...block,start:third,end:third+HOUR},true)).status,200);
+ assert.equal(outbound.mock.callCount(),0);
 });

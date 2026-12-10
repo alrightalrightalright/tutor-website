@@ -18,3 +18,19 @@ h2{font-size:1.55rem;line-height:1.2;letter-spacing:-.035em;margin:0 0 8px;font-
 .pin-icon{display:grid;place-items:center;width:2.8rem;height:2.8rem;border-radius:.7rem;background:var(--mint);color:#326655;flex:none}
 .pin-icon svg{width:1.5rem;height:1.5rem}
 #locationStatus:empty{display:none}
+
+.week-controls,.block-fields{display:flex;align-items:end;gap:.6rem;flex-wrap:wrap}
+.week-controls{margin:1rem 0}
+.week-controls .field,.block-fields .field{margin:0}
+.agenda-day{display:grid;grid-template-columns:minmax(7.2rem,1fr) 3fr;gap:.3rem 1rem;padding:.75rem 0;border-top:1px solid var(--line,#ddd)}
+.agenda-day h3{grid-column:1;grid-row:1;margin:0;font-size:1rem}
+.agenda-empty,.agenda-item{grid-column:2}
+.agenda-empty,.agenda-item small{color:var(--muted);font-size:.9rem}
+.agenda-item{display:flex;align-items:baseline;gap:.65rem;flex-wrap:wrap}
+.agenda-item time{font-variant-numeric:tabular-nums}
+.agenda-item strong,.agenda-item small{display:block;overflow-wrap:anywhere}
+.block-editor{margin-top:1rem}
+.block-editor summary{cursor:pointer;font-weight:700}
+.block-editor form{padding-top:1rem}
+[data-feedback]:empty{display:none}
+@media(max-width:580px){.agenda-day{display:block}.agenda-day h3{margin-bottom:.25rem}.agenda-item{margin:.4rem 0}.week-controls button{padding-inline:.75rem}}

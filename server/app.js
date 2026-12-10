@@ -6,7 +6,7 @@ import {HOUR} from '../public/duration.js';
 import {whatsappLink, whatsappNumber, requestText} from '../public/whatsapp.js';
 const calendarReady=env=>!!env.DB && !!env.ICLOUD_USER && !!env.ICLOUD_APP_PASSWORD && !!env.ICLOUD_CALENDAR_URL && env.TUTOR_KEY?.length>=32;
 const tutorNumber=(env,catalog)=>whatsappNumber(catalog.tutorPhone ?? env.TUTOR_WHATSAPP);
-const ready=(env,catalog)=>Boolean(calendarReady(env) && tutorNumber(env,catalog));
+const ready=(env,catalog)=>Boolean(env.DB && env.TUTOR_KEY?.length>=32 && tutorNumber(env,catalog));
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 async function config(db) {
   const row=db && await db.prepare('SELECT value,revision FROM settings WHERE id=1').first();
@@ -24,11 +24,44 @@ async function tutor(req,env){
 const heldEnd = "slot + COALESCE(json_extract(data,'$.duration'),1) * " + HOUR;
 const overlapsHeld = "status IN ('approving','confirmed') AND slot < ? AND " + heldEnd + " > ?";
 
+const overlapsBlock = 'start < ? AND end > ?';
+const noBlock = 'NOT EXISTS (SELECT 1 FROM calendar_blocks WHERE '+overlapsBlock+')';
+
 async function freeSlots(env,possible){
   if(!possible.length) return [];
-  const {results}=await env.DB.prepare('SELECT slot, '+heldEnd+' AS endTime FROM bookings WHERE '+overlapsHeld)
-    .bind(possible.at(-1)+HOUR,possible[0]).all();
-  return available(env,possible.filter(t=>!results.some(r=>r.slot<t+HOUR && r.endTime>t)));
+  const {results}=await env.DB.prepare('SELECT slot AS start, '+heldEnd+' AS end FROM bookings WHERE '+overlapsHeld+
+    ' UNION ALL SELECT start,end FROM calendar_blocks WHERE '+overlapsBlock)
+    .bind(possible.at(-1)+HOUR,possible[0],possible.at(-1)+HOUR,possible[0]).all();
+  const open=possible.filter(t=>!results.some(r=>r.start<t+HOUR && r.end>t));
+  return calendarReady(env)?available(env,open):open;
+}
+
+async function tutorWeek(db,day){
+  need(/^\d{4}-\d\d-\d\d$/.test(day),'Choose a date.');
+  const start=Date.parse(day+'T00:00:00+03:00');
+  need(Number.isFinite(start) && dohaDay(start)===day,'Choose a valid date.');
+  const end=start+7*24*HOUR;
+  const query="SELECT id,slot AS start,"+heldEnd+" AS end,'lesson' AS kind,json_extract(data,'$.name') AS label,json_extract(data,'$.subject') AS subject,json_extract(data,'$.format') AS format FROM bookings WHERE status='confirmed' AND slot < ? AND "+heldEnd+
+    " > ? UNION ALL SELECT id,start,end,'block',label,NULL,NULL FROM calendar_blocks WHERE "+overlapsBlock+" ORDER BY start";
+  const {results}=await db.prepare(query).bind(end,start,end,start).all();
+  return {entries:results};
+}
+
+async function editBlock(db,b){
+  if(b.action==='remove'){
+    need(typeof b.id==='string','Choose a block.');
+    await db.prepare('DELETE FROM calendar_blocks WHERE id=?').bind(b.id).run();
+    return;
+  }
+  need(b.action==='add','Choose a calendar action.');
+  const {start,end}=b;
+  need(Number.isSafeInteger(start) && Number.isSafeInteger(end) && end>Math.max(Date.now(),start) &&
+    end-start<=24*HOUR && start%60000===0 && end%60000===0,'Choose a valid time range of up to one day.');
+  need(typeof b.label==='string' && b.label.trim().length<=80,'Use a label of up to 80 characters.');
+  const result=await db.prepare('INSERT INTO calendar_blocks(id,start,end,label) SELECT ?,?,?,? WHERE '+noBlock+
+    ' AND NOT EXISTS (SELECT 1 FROM bookings WHERE '+overlapsHeld+')')
+    .bind(crypto.randomUUID(),start,end,b.label.trim()||'Unavailable',end,start,end,start).run();
+  need(result.meta.changes,'This overlaps a lesson or another block.',409);
 }
 async function saveDecision(db,row,status,data){
   const before=status==='confirmed'?'approving':'pending';
@@ -54,19 +87,20 @@ async function decide(env,id,action,quote) {
       need(typeof quote==='number' && Number.isFinite(quote) && quote>0 && quote<=10000,'Enter the agreed hourly quote before confirming.');
       data.rate=quote;
     }
-    const lock=await db.prepare("UPDATE OR IGNORE bookings SET status='approving',data=? WHERE id=? AND status='pending' AND NOT EXISTS (SELECT 1 FROM bookings WHERE "+overlapsHeld+")")
-      .bind(JSON.stringify(data),id,row.slot+duration*HOUR,row.slot).run();
-    need(lock.meta.changes,'Another approval already holds this time.',409);
+    const lock=await db.prepare("UPDATE OR IGNORE bookings SET status='approving',data=? WHERE id=? AND status='pending' AND NOT EXISTS (SELECT 1 FROM bookings WHERE "+overlapsHeld+") AND "+noBlock)
+      .bind(JSON.stringify(data),id,row.slot+duration*HOUR,row.slot,row.slot+duration*HOUR,row.slot).run();
+    need(lock.meta.changes,'This time is already booked or blocked.',409);
   }
-  if(!recovering || !await exists(env,id)){
+  const external=calendarReady(env);
+  if(!recovering || !external || !await exists(env,id)){
     const {catalog}=await config(db);
     const day=dohaDay(row.slot);
     const eligible=row.slot>Date.now() && startsThatFit(slotsFor(day,catalog),duration).includes(row.slot);
-    if(!eligible || (await available(env,requested)).length!==duration) {
+    if(!eligible || (external && (await available(env,requested)).length!==duration)) {
       await db.prepare("UPDATE bookings SET status='pending' WHERE id=? AND status='approving'").bind(id).run();
       need(false,'This time is now blocked. Choose another time with the student or decline the request.',409);
     }
-    await insertEvent(env,row,data);
+    if(external)await insertEvent(env,row,data);
   }
   await saveDecision(db,row,'confirmed',data);
 }
@@ -117,6 +151,8 @@ export async function api(req,env) {
     need(b.action==='list' || b.action==='connect','Choose a calendar setup action.');
     return json(await calendarSetup(env,b));
   }
+  if(p==='/api/tutor/week' && method==='GET')return json(await tutorWeek(db,url.searchParams.get('day')||''));
+  if(p==='/api/tutor/block' && method==='POST'){await editBlock(db,b);return json({ok:true});}
   env=await withSavedCalendar(env);
   if(p==='/api/catalog' && method==='GET'){
     const {catalog,revision}=await config(db);
@@ -145,7 +181,7 @@ export async function api(req,env) {
     need((await statement.run()).meta.changes,'Someone edited these settings. Reload before saving.',409);
     return json({ok:true});
   }
-  if(p==='/api/tutor/decision' && method==='POST'){if(b.action==='approve')need(calendarReady(env),'Connect iCloud before confirming lessons.',503);await decide(env,b.id,b.action,b.quote);return json({ok:true});}
+  if(p==='/api/tutor/decision' && method==='POST'){await decide(env,b.id,b.action,b.quote);return json({ok:true});}
   return json({error:'Page not found.'},404);
  }catch(e){return json({error:e.status?e.message:'The service is temporarily unavailable. Please try again.'},e.status||503);}
 }
