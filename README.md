@@ -30,6 +30,10 @@ Open http://127.0.0.1:4173. This local preview offers example times and keeps su
 
 ## Connect the live services
 
+Kayla can connect iCloud from the private tutor dashboard. Select **Connect Apple Calendar**, enter the Apple Account email and an [Apple app-specific password](https://support.apple.com/en-us/102654), then choose **Find my calendars**. Pick a writable calendar and select **Connect selected calendar**. The site checks availability before saving the connection. Save the tutor's WhatsApp number under **Booking settings** to enable student requests.
+
+For self-hosting, set `CALENDAR_STORAGE_KEY` to 32 random bytes encoded as standard base64 in the hosting secret settings before deploying. Keep the key stable so the server can read the encrypted connection stored in D1. The dashboard setup supersedes the manual iCloud variables below. Changing the calendar affects future approvals. Existing Apple events stay in their original calendar.
+
 Configure these runtime variables as secrets in your hosting dashboard. Keep credentials and private calendar collection URLs out of GitHub. Redeploy the same source after setting the values.
 
 | Variable | Value |

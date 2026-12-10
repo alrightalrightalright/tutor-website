@@ -1,4 +1,5 @@
 import {defaults, validConfig, slotsFor, lessonData, dohaDay, need, lessonSlots, startsThatFit, validateDuration} from './config.js';
+import {calendarSetup,withSavedCalendar} from './icloud.js';
 import {addressForPin} from './address.js';
 import {available,exists,insertEvent} from './calendar.js';
 import {HOUR} from '../public/duration.js';
@@ -112,6 +113,11 @@ export async function api(req,env) {
   }
   if(p.startsWith('/api/tutor/')) {await tutor(req,env);need(db,'Booking storage is unavailable.',503);}
   if(p==='/api/address' && method==='POST')return json(await addressForPin(b.pin));
+  if(p==='/api/tutor/calendar' && method==='POST'){
+    need(b.action==='list' || b.action==='connect','Choose a calendar setup action.');
+    return json(await calendarSetup(env,b));
+  }
+  env=await withSavedCalendar(env);
   if(p==='/api/catalog' && method==='GET'){
     const {catalog,revision}=await config(db);
     return json({catalog:{grades:catalog.grades,hours:catalog.hours},revision,live:ready(env,catalog)});
@@ -126,7 +132,7 @@ export async function api(req,env) {
   if(p==='/api/tutor/data' && method==='GET'){
     const {results}=await db.prepare("SELECT id,slot,status,data,created FROM bookings WHERE status IN ('pending','approving') OR created>? ORDER BY created DESC").bind(Date.now()-30*86400000).all();
     const {catalog,revision}=await config(db);
-    return json({catalog:{...catalog,tutorPhone:tutorNumber(env,catalog)},revision,live:ready(env,catalog),rows:results.map(r=>({...r,data:JSON.parse(r.data)}))});
+    return json({catalog:{...catalog,tutorPhone:tutorNumber(env,catalog)},revision,calendarConnected:calendarReady(env),calendarName:env.calendarName||'',live:ready(env,catalog),rows:results.map(r=>({...r,data:JSON.parse(r.data)}))});
   }
   if(p==='/api/tutor/catalog' && method==='POST'){
     validConfig(b.catalog);
