@@ -24,12 +24,12 @@ function showMap(){
  const pinLabel=$('#pinLabel'), pinName=$('#pinName'), locate=$('#locate'), locationStatus=$('#locationStatus');
  let marker, revision=0, coordinatesEdited=false;
  function renderPin(){
-   const name=$('#name').value.trim().split(/\s+/)[0];
+   const name=$('#firstName').value.trim();
    pinName.textContent=name ? name+'’s Pin' : 'Your Pin';
    pinLabel.textContent=state.pin ? pinAddress(state.pin) : 'Choose a location';
 
  }
- $('#name').oninput=renderPin;
+ $('#firstName').oninput=renderPin;
  renderPin();
  const device=devicePinControl(navigator.geolocation,locate,locationStatus,point=>{
    selectPin(point);
@@ -98,7 +98,9 @@ function clearSaved(){
 try {
   const saved=JSON.parse(localStorage.getItem(storageKey));
   if(saved){
-    $('#name').value=saved.name||'';
+    const [given='',...family]=typeof saved.name==='string'?saved.name.trim().split(/\s+/):[];
+    $('#firstName').value=saved.firstName??given;
+    $('#lastName').value=saved.lastName??family.join(' ');
     $('#phone').value=saved.phone||'';
     $('#remember').checked=true;
     $('#forget').hidden=false;
@@ -106,13 +108,13 @@ try {
 } catch {}
 $('#forget').onclick=()=>{
   clearSaved();
-  $('#name').value=''; $('#phone').value=''; $('#remember').checked=false;
-  $('#name').dispatchEvent(new Event('input'));
+  $('#firstName').value=''; $('#lastName').value=''; $('#phone').value=''; $('#remember').checked=false;
+  $('#firstName').dispatchEvent(new Event('input'));
 };
 $('#remember').onchange=e=>{if(!e.target.checked)clearSaved();};
 $('#newStudent').onchange=e=>{
   if(map){map.remove();map=null;}
-  $('#name').oninput=null;
+  $('#firstName').oninput=null;
   $('#error').textContent='';
   if(e.target.checked){
     $('#studentLocation').innerHTML=locationFields();
@@ -167,12 +169,12 @@ form.onsubmit=async event=>{
   $('#error').textContent='';
   try{
     await addressLookup;
-    const name=$('#name').value.trim(), phone=$('#phone').value.trim();
-    const request={id,name,phone,newStudent,...(newStudent?{pin:readPin(),address:$('#address').value}:{}),
+    const firstName=$('#firstName').value.trim(), lastName=$('#lastName').value.trim(), phone=$('#phone').value.trim();
+    const request={id,firstName,lastName,phone,newStudent,...(newStudent?{pin:readPin(),address:$('#address').value}:{}),
       grade:grade().name,subject:subject().name,rate:subject().rate,format:$('#format').value,
       duration:Number($('#duration').value),slot:Number($('#slot').value),notes:$('#notes').value,consent:$('#consent').checked};
     const result=await api('/api/request',request);
-    try{if($('#remember').checked)localStorage.setItem(storageKey,JSON.stringify({name,phone}));else clearSaved();}catch{}
+    try{if($('#remember').checked)localStorage.setItem(storageKey,JSON.stringify({firstName,lastName,phone}));else clearSaved();}catch{}
     if(map){map.remove();map=null;}
     $('#stage').innerHTML='<h1>Request saved</h1><p>Your lesson is pending tutor approval. Tap Send in WhatsApp to share your request.</p><p>Reference '+esc(id.slice(0,8).toUpperCase())+'</p><div class="actions"><a href="/">Request another lesson</a><a id="openDraft" target="_blank" rel="noopener noreferrer">Open WhatsApp draft</a></div>';
     $('#openDraft').href=result.whatsappUrl;

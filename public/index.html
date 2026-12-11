@@ -11,7 +11,10 @@
   <main id="stage">
     <h1>Student information</h1>
     <form id="form">
-      <label>Full name<input id="name" autocomplete="name" maxlength="100" required></label>
+      <div class="pair">
+        <label>First name<input id="firstName" name="firstName" autocomplete="given-name" maxlength="100" pattern=".*\S.*" required></label>
+        <label>Last name<input id="lastName" name="lastName" autocomplete="family-name" maxlength="100" pattern=".*\S.*" required></label>
+      </div>
       <label>WhatsApp phone number<input id="phone" type="tel" autocomplete="tel" placeholder="+974" required></label>
       <label class="check"><input type="checkbox" id="remember">Remember my details on this device</label>
       <button type="button" class="text-button" id="forget" hidden>Forget saved details</button>
@@ -39,6 +42,6 @@
     </form>
     <noscript>Enable JavaScript to load lesson times and send a request.</noscript>
   </main>
-  <script type="module" src="/booking.js"></script>
+  <script type="module" src="/booking.js?names=2"></script>
 </body>
 </html>

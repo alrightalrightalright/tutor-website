@@ -52,7 +52,9 @@ export function lessonData(b,c) {
   need(subject,'This lesson has changed. Please choose the year and subject again.');
   need(b.rate===subject.rate,'The rate has changed. Please review the lesson again.',409);
   need(['Online','In person'].includes(b.format),'Choose a lesson format.');
-  need(cleanString(b.name,100),'Enter your full name.');
+  need(cleanString(b.firstName,100),'Enter your first name.');
+  need(cleanString(b.lastName,100),'Enter your last name.');
+  const firstName=b.firstName.trim(), lastName=b.lastName.trim();
   let phone=String(b.phone||'').replace(/[\s()-]/g,'');
   if(/^\d{8}$/.test(phone)) phone='+974'+phone;
   need(/^\+[1-9]\d{7,14}$/.test(phone),'Enter a phone number with its country code.');
@@ -63,5 +65,5 @@ export function lessonData(b,c) {
   need(b.consent===true,'Please allow WhatsApp updates for this request.');
   const address=newStudent ? (b.address??'') : '';
   need(typeof address==='string' && address.length<=240 && (!address.trim() || cleanString(address,240)),'Check the address (up to 240 characters).');
-  return {newStudent,...(newStudent?{pin:b.pin.map(n=>Number(n.toFixed(5))),address:address.trim()}:{}),duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,name:b.name.trim(),phone,notes:b.notes.trim(),consent:true};
+  return {newStudent,...(newStudent?{pin:b.pin.map(n=>Number(n.toFixed(5))),address:address.trim()}:{}),duration:validateDuration(b.duration===undefined ? 1 : b.duration),grade:grade.name,subject:subject.name,rate:subject.rate,format:b.format,firstName,lastName,name:firstName+' '+lastName,phone,notes:b.notes.trim(),consent:true};
 }

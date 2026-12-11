@@ -28,9 +28,14 @@ test('booking, concurrency guard, changed availability, quotes, WhatsApp drafts 
   if(options.method==='GET')return new Response('',{status:404});
   throw new Error('Unexpected outbound request');
  });
- const b={id:crypto.randomUUID(),slot,duration:2,grade:'Year 9',subject:'Help with Coursework/Assignments',format:'In person',rate:null,name:'Test Student',newStudent:true,phone:'12345678',pin:[25.28,51.53],address:'Building 23, Street 950 & Zone 1',notes:'Outline review & examples',consent:true};
+ const b={id:crypto.randomUUID(),slot,duration:2,grade:'Year 9',subject:'Help with Coursework/Assignments',format:'In person',rate:null,firstName:'Test',lastName:'Student',newStudent:true,phone:'12345678',pin:[25.28,51.53],address:'Building 23, Street 950 & Zone 1',notes:'Outline review & examples',consent:true};
  assert.equal((await call('tutor/data')).status,403);
  assert.equal((await call('request',{...b,consent:false})).status,400);
+ for(const field of ['firstName','lastName']){
+   for(const value of [undefined,'','   ']){
+     assert.equal((await call('request',{...b,[field]:value,name:'Legacy Full Name'})).status,400);
+   }
+ }
  for(const duration of [0,-1,1.5,25,null,'2'])assert.equal((await call('request',{...b,duration})).status,400);
  const closingSlot=slotsFor(tomorrow,defaults).at(-1);
  assert.equal((await call('request',{...b,slot:closingSlot})).status,409);
@@ -41,7 +46,7 @@ test('booking, concurrency guard, changed availability, quotes, WhatsApp drafts 
  assert.equal(draft.origin,'https://wa.me');
  assert.equal(draft.pathname,'/97455550000');
  const message=draft.searchParams.get('text');
- for(const value of [b.name,'New student','+97412345678',b.address,'25.28,51.53',b.notes,'Quote requested','2 hours',b.format,b.grade,b.subject]){
+ for(const value of ['Test Student','New student','+97412345678',b.address,'25.28,51.53',b.notes,'Quote requested','2 hours',b.format,b.grade,b.subject]){
    assert.ok(message.includes(value),value);
  }
  assert.equal((await (await call('request',b)).json()).whatsappUrl,whatsappUrl);
@@ -111,7 +116,7 @@ test('standalone calendar protects entries and shares availability with student 
  const week='tutor/week?day='+day;
  const entries=async()=> (await (await call(week,null,true)).json()).entries;
  const open=async()=> (await (await call('slots?day='+day+'&duration=2')).json()).slots;
- const request={id:crypto.randomUUID(),name:'Test Student',duration:2,slot:first,grade:'Year 9',rate:250,subject:'English Language',format:'Online',phone:'12345678',notes:'',consent:true};
+ const request={id:crypto.randomUUID(),firstName:'Test',lastName:'Student',duration:2,slot:first,grade:'Year 9',rate:250,subject:'English Language',format:'Online',phone:'12345678',notes:'',consent:true};
  const block={action:'add',start:second+HOUR/2,end:third,label:'Private appointment'};
  const approve=()=>call('tutor/decision',{id:request.id,action:'approve'},true);
  assert.equal((await call(week)).status,403);
@@ -127,7 +132,7 @@ test('standalone calendar protects entries and shares availability with student 
  assert.equal((await call('tutor/block',{action:'remove',id:busy.id},true)).status,200);
  assert.ok((await open()).includes(first));
  assert.equal((await approve()).status,200);
- assert.deepEqual((await entries()).map(({label,start,end,kind})=>[label,start,end,kind]),[[request.name,first,third,'lesson']]);
+ assert.deepEqual((await entries()).map(({label,start,end,kind})=>[label,start,end,kind]),[['Test Student',first,third,'lesson']]);
  assert.ok(!(await open()).includes(second));
  assert.equal((await call('tutor/block',block,true)).status,409);
  assert.equal((await call('tutor/block',{...block,start:third,end:third+HOUR},true)).status,200);
