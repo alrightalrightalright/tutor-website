@@ -4,7 +4,7 @@ A mobile-friendly tutoring request site for Qatar. Students choose a year, subje
 
 ## GitHub Pages
 
-The [public student guide](https://alrightalrightalright.github.io/tutor-website/) is served from `main` → `/docs` under **Settings → Pages**. It uses relative asset paths so it works at the repository URL. Edit `docs/index.html` to update the guide or its link to the booking application. The booking application has its own host and handles student details, availability, and tutor approvals.
+The [GitHub Pages link](https://alrightalrightalright.github.io/tutor-website/) opens the student information form on the booking application's host. Pages serves the redirect from `main` → `/docs`. The booking application handles student details, availability, and tutor approvals.
 
 ## Run the preview on GitHub
 

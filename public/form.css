@@ -1,0 +1,29 @@
+:root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #202124; background: white; }
+* { box-sizing: border-box; }
+main { max-width: 38rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+h1 { margin: 0 0 1.25rem; font-size: 1.65rem; line-height: 1.2; }
+label { display: grid; gap: .3rem; margin-bottom: .9rem; font-weight: 550; }
+input, select, textarea, button { font: inherit; }
+input:not([type=checkbox]), select, textarea { width: 100%; min-height: 2.75rem; padding: .55rem .7rem; border: 1px solid #898d92; border-radius: .3rem; background: white; color: inherit; }
+textarea { resize: vertical; }
+.check { display: flex; gap: .6rem; align-items: baseline; font-weight: 400; }
+.check input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: #303336; }
+fieldset { border: 0; border-top: 1px solid #d6d8da; margin: 1.4rem 0 .8rem; padding: .8rem 0 0; min-width: 0; }
+legend { padding: 0 .6rem 0 0; font-size: 1.2rem; font-weight: 650; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1rem; }
+.pair label { min-width: 0; }
+button, .primary, .secondary { padding: .6rem .9rem; border: 1px solid #797d80; border-radius: .3rem; background: white; color: inherit; cursor: pointer; }
+#send, .primary { background: #292c30; border-color: #292c30; color: white; }
+button:disabled, select:disabled { opacity: .65; cursor: default; }
+.text-button { padding: 0; margin: -.3rem 0 .75rem 1.6rem; border: 0; text-decoration: underline; }
+:focus-visible { outline: 3px solid #32629e; outline-offset: 2px; }
+.hint, #availability, #price { color: #495057; }
+#error { color: #9a2424; }
+p:empty { display: none; }
+.map { height: 15rem; margin: .7rem 0; background: #eee; }
+.map-pin span { display: block; width: 1.5rem; height: 1.5rem; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #333; border: 2px solid white; }
+.pin-summary { margin: .75rem 0; }
+.pin-summary strong, .pin-summary output { display: block; }
+summary { cursor: pointer; }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+@media (max-width: 32rem) { .pair { grid-template-columns: 1fr; } main { padding-top: 1.25rem; } }
